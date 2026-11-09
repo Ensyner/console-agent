@@ -9,8 +9,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"control/agent/internal/config"
-	"control/agent/internal/core"
+	"console/agent/internal/config"
+	"console/agent/internal/core"
 )
 
 func main() {

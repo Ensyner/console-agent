@@ -1,10 +1,10 @@
 # AGENTS.md — agente da VPS
 
-Binário Go instalado em cada servidor. Complementa o `AGENTS.md` do projeto `control`.
+Binário Go instalado em cada servidor. Complementa o `AGENTS.md` do projeto `console`.
 
 ## Stack
 
-Go (módulo `control/agent`). Sem CGO, sem framework. Roda no host da VPS, fora do compose e da pipeline Swarm.
+Go (módulo `console/agent`). Sem CGO, sem framework. Roda no host da VPS, fora do compose e da pipeline Swarm.
 
 ## Estrutura
 

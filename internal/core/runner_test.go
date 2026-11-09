@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"control/agent/internal/config"
-	"control/agent/internal/host"
+	"console/agent/internal/config"
+	"console/agent/internal/host"
 )
 
 func TestRunStopsWhenContextIsCanceled(t *testing.T) {

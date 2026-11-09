@@ -6,9 +6,9 @@ import (
 	"log"
 	"time"
 
-	"control/agent/internal/config"
-	"control/agent/internal/enrollment"
-	"control/agent/internal/host"
+	"console/agent/internal/config"
+	"console/agent/internal/enrollment"
+	"console/agent/internal/host"
 )
 
 type Runner struct {
