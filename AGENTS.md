@@ -1,0 +1,34 @@
+# AGENTS.md — agente da VPS
+
+Binário Go instalado em cada servidor. Complementa o `AGENTS.md` do projeto `control`.
+
+## Stack
+
+Go (módulo `control/agent`). Sem CGO, sem framework. Roda no host da VPS, fora do compose e da pipeline Swarm.
+
+## Estrutura
+
+- `cmd/agent`: processo. Só carrega config, trata sinal e chama o ciclo.
+- `internal/config`: ambiente (`CONTROL_PLANE_URL`, `ENROLLMENT_TOKEN`, `AGENT_DATA_DIR`, `HEARTBEAT_INTERVAL`).
+- `internal/enrollment`: caminho da identidade. O token de instalação não é credencial permanente e não é gravado aqui.
+- `internal/host`: leitura local de CPU, memória (`/proc/meminfo`, só Linux) e disco.
+- `internal/operations`: catálogo fechado de operações. Comando de shell arbitrário não entra.
+- `internal/core`: ciclo até o processo receber sinal. Ainda não abre conexão com a API.
+
+## Regras
+
+- A VPS inicia a conexão com o control plane. Este processo não abre porta de gerência.
+- O navegador, a API Nest e o compose não montam o Docker socket.
+- Operação nova entra no catálogo com nome estável (`recurso.acao`) e teste. Execução real só quando o canal com a API existir.
+- Segredo não vai para log. O token, se estiver no ambiente, só é acusado como presente.
+- Pacote de Docker, terminal, SQL, Redis ou Kafka só nasce com a operação que ele executa.
+
+## Comandos
+
+```bash
+go test ./...
+go build -o bin/agent ./cmd/agent
+CONTROL_PLANE_URL=http://localhost:3001 go run ./cmd/agent
+```
+
+O `make validate` do pai chama `go test ./...` nesta pasta.
