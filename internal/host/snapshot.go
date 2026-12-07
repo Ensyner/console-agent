@@ -13,7 +13,9 @@ import (
 type Snapshot struct {
 	CPUCount        int
 	MemoryUsedRatio float64
+	MemoryKnown     bool
 	DiskUsedRatio   float64
+	DiskKnown       bool
 	CollectedAt     time.Time
 }
 
@@ -24,9 +26,11 @@ func Read(path string) Snapshot {
 	}
 	if used, ok := memoryUsedRatio(); ok {
 		snapshot.MemoryUsedRatio = used
+		snapshot.MemoryKnown = true
 	}
 	if used, ok := diskUsedRatio(path); ok {
 		snapshot.DiskUsedRatio = used
+		snapshot.DiskKnown = true
 	}
 	return snapshot
 }

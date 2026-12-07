@@ -14,26 +14,29 @@ Binário único, módulo `console/agent`, sem CGO e sem framework. Go 1.24 ou ma
 | --- | --- |
 | `cmd/agent` | Sobe o processo, lê a config, trata SIGINT/SIGTERM e chama o ciclo |
 | `internal/config` | Exige `CONTROL_PLANE_URL`. Lê token, diretório de dados e intervalo |
-| `internal/enrollment` | Diz se `identity.json` já existe no diretório de dados. Não grava o token |
+| `internal/enrollment` | Lê e grava `identity.json` (permissão 0600) em `AGENT_DATA_DIR` |
+| `internal/plane` | Cliente HTTP da API: `/agent-enroll`, `/agent-heartbeat` e `/agent-operations/:id/result` |
 | `internal/host` | Lê quantidade de CPUs, uso de disco do diretório de dados e, no Linux, uso de memória em `/proc/meminfo` |
-| `internal/operations` | Catálogo fechado de nomes. Qualquer outro nome, inclusive shell livre, é recusado |
-| `internal/core` | A cada intervalo, registra um heartbeat local até o processo receber sinal |
+| `internal/operations` | Catálogo fechado e execução. Qualquer outro nome, inclusive shell livre, é recusado |
+| `internal/docker` | Cliente do Docker Engine pelo socket local (`/var/run/docker.sock`). Nunca por TCP |
+| `internal/core` | A cada intervalo: troca o token por identidade se preciso, manda o heartbeat, executa as operações pendentes e devolve o resultado |
 
-O catálogo atual tem três nomes e ainda não executa nenhum deles na máquina:
+Catálogo atual:
 
 - `host.metrics.read`
 - `docker.service.list`
+- `docker.container.list`
 - `docker.service.restart`
 
-No log, o heartbeat mostra se a identidade está presente ou ausente, a quantidade de CPUs e as razões de memória e disco. Memória fora do Linux fica em zero porque não existe `/proc/meminfo`; isso não significa máquina ociosa. Disco é o volume de `AGENT_DATA_DIR` (padrão `./data`).
+Na primeira subida com `ENROLLMENT_TOKEN`, o agente troca o token por uma credencial em `/agent-enroll` e grava `identity.json`. O token não é gravado nem logado. Com a identidade presente, o token é ignorado.
 
-Se `ENROLLMENT_TOKEN` estiver definido, o processo só registra que o token está presente. Não imprime o valor, não grava o token e não troca o token por identidade. Essa troca ainda não existe.
+O heartbeat envia versão, uptime, CPUs e as razões de memória e disco (nulas quando não dá para ler). A resposta traz as operações pendentes; cada uma é executada e o resultado volta em `/agent-operations/:id/result`. Sem o socket do Docker, as operações de Docker falham com mensagem explicada; o agente não instala o Docker.
 
 ## O que ele ainda não faz
 
-Não disca para a API, mesmo com `CONTROL_PLANE_URL` preenchida. Não há enrollment, certificado, heartbeat remoto, cliente Docker, terminal, SQL, Redis ou Kafka. Pacote novo só aparece junto com a operação que ele executa.
-
-A identidade futura é o arquivo `identity.json` dentro de `AGENT_DATA_DIR`. O token de instalação é de uso único e não vira credencial permanente.
+- Recusar operação vencida e evitar reexecutar a mesma operação (depende do módulo `operations` da API, plano 04).
+- Rodar como serviço (systemd), binário publicado e script de instalação.
+- Terminal, SQL, Redis ou Kafka. Pacote novo só aparece junto com a operação que ele executa.
 
 ## Configuração
 
@@ -42,8 +45,8 @@ Copie `.env.example` e exporte as variáveis no ambiente. O processo não lê ar
 | Variável | Função |
 | --- | --- |
 | `CONTROL_PLANE_URL` | Obrigatória. URL da API. Sem ela o processo não sobe |
-| `ENROLLMENT_TOKEN` | Opcional. Presença é logada; o valor não |
-| `AGENT_DATA_DIR` | Onde a identidade será gravada. Padrão `data` |
+| `ENROLLMENT_TOKEN` | Token de uso único da ficha do servidor. Usado só enquanto não houver `identity.json`; o valor não é logado |
+| `AGENT_DATA_DIR` | Onde a identidade é gravada. Padrão `data` |
 | `HEARTBEAT_INTERVAL` | Duração Go, por exemplo `30s` ou `1m`. Padrão 30 segundos. Zero ou valor inválido impedem a subida |
 
 ## Como rodar

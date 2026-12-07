@@ -31,7 +31,7 @@ func run() error {
 	logger := log.New(os.Stdout, "", log.LstdFlags)
 	logger.Printf("agente iniciado; control plane %s", cfg.ControlPlaneURL)
 	if cfg.EnrollmentToken != "" {
-		logger.Print("token de instalação presente; a troca por identidade ainda não está implementada")
+		logger.Print("token de instalação presente")
 	}
 
 	err = core.New(cfg, logger).Run(ctx)

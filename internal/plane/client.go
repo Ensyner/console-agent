@@ -1,0 +1,116 @@
+package plane
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"console/agent/internal/host"
+)
+
+type Client struct {
+	baseURL string
+	http    *http.Client
+}
+
+type Enrolled struct {
+	AgentID    string `json:"agentId"`
+	Credential string `json:"credential"`
+}
+
+type PendingOperation struct {
+	ID    string         `json:"id"`
+	Name  string         `json:"name"`
+	Input map[string]any `json:"input"`
+}
+
+type Report struct {
+	Status string `json:"status"`
+	Result any    `json:"result,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+func New(baseURL string) *Client {
+	return &Client{
+		baseURL: strings.TrimRight(baseURL, "/"),
+		http:    &http.Client{Timeout: 15 * time.Second},
+	}
+}
+
+func (c *Client) Enroll(ctx context.Context, token string) (Enrolled, error) {
+	var enrolled Enrolled
+	err := c.call(ctx, http.MethodPost, "/agent-enroll", "", map[string]string{"token": token}, &enrolled)
+	if err != nil {
+		return Enrolled{}, err
+	}
+	if enrolled.AgentID == "" || enrolled.Credential == "" {
+		return Enrolled{}, fmt.Errorf("resposta de enrollment incompleta")
+	}
+	return enrolled, nil
+}
+
+func (c *Client) Heartbeat(ctx context.Context, credential, version string, uptimeSec int, snapshot host.Snapshot) ([]PendingOperation, error) {
+	body := map[string]any{
+		"version":         version,
+		"uptimeSec":       uptimeSec,
+		"cpuCount":        snapshot.CPUCount,
+		"collectedAt":     snapshot.CollectedAt.UTC().Format(time.RFC3339),
+		"memoryUsedRatio": nil,
+		"diskUsedRatio":   nil,
+	}
+	if snapshot.MemoryKnown {
+		body["memoryUsedRatio"] = snapshot.MemoryUsedRatio
+	}
+	if snapshot.DiskKnown {
+		body["diskUsedRatio"] = snapshot.DiskUsedRatio
+	}
+	var response struct {
+		Operations []PendingOperation `json:"operations"`
+	}
+	if err := c.call(ctx, http.MethodPost, "/agent-heartbeat", credential, body, &response); err != nil {
+		return nil, err
+	}
+	return response.Operations, nil
+}
+
+func (c *Client) Report(ctx context.Context, credential, operationID string, report Report) error {
+	path := "/agent-operations/" + operationID + "/result"
+	return c.call(ctx, http.MethodPost, path, credential, report, nil)
+}
+
+func (c *Client) call(ctx context.Context, method, path, credential string, body any, out any) error {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	if credential != "" {
+		request.Header.Set("Authorization", "Bearer "+credential)
+	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		return fmt.Errorf("control plane indisponível")
+	}
+	defer response.Body.Close()
+	payload, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("control plane respondeu %d", response.StatusCode)
+	}
+	if out == nil || len(payload) == 0 {
+		return nil
+	}
+	return json.Unmarshal(payload, out)
+}
