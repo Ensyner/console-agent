@@ -1,0 +1,139 @@
+package docker
+
+import (
+	"strings"
+	"time"
+)
+
+// Service é o recorte de um service do Swarm que sai da VPS.
+// Nunca leva env, secrets, configs, mounts nem labels.
+type Service struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Image           string `json:"image"`
+	Mode            string `json:"mode"`
+	DesiredReplicas *int   `json:"desiredReplicas"`
+	RunningReplicas int    `json:"runningReplicas"`
+	UpdatedAt       string `json:"updatedAt,omitempty"`
+}
+
+// Container é o recorte de um container local.
+type Container struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Image   string `json:"image"`
+	State   string `json:"state"`
+	Status  string `json:"status"`
+	Service string `json:"service,omitempty"`
+}
+
+// maxItems limita o tamanho do resultado enviado à API.
+const maxItems = 500
+
+func summarizeServices(raw any, tasks any) []Service {
+	running := runningByService(tasks)
+	items, _ := raw.([]any)
+	out := make([]Service, 0, len(items))
+	for _, item := range items {
+		if len(out) == maxItems {
+			break
+		}
+		service, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, _ := service["ID"].(string)
+		spec, _ := service["Spec"].(map[string]any)
+		name, _ := spec["Name"].(string)
+		task, _ := spec["TaskTemplate"].(map[string]any)
+		container, _ := task["ContainerSpec"].(map[string]any)
+		image, _ := container["Image"].(string)
+		summary := Service{
+			ID:              id,
+			Name:            name,
+			Image:           stripDigest(image),
+			Mode:            "replicated",
+			RunningReplicas: running[id],
+		}
+		mode, _ := spec["Mode"].(map[string]any)
+		if replicated, ok := mode["Replicated"].(map[string]any); ok {
+			if replicas, ok := replicated["Replicas"].(float64); ok {
+				desired := int(replicas)
+				summary.DesiredReplicas = &desired
+			}
+		} else if _, ok := mode["Global"]; ok {
+			summary.Mode = "global"
+		}
+		if updated, ok := service["UpdatedAt"].(string); ok {
+			if parsed, err := time.Parse(time.RFC3339Nano, updated); err == nil {
+				summary.UpdatedAt = parsed.UTC().Format(time.RFC3339)
+			}
+		}
+		out = append(out, summary)
+	}
+	return out
+}
+
+func runningByService(tasks any) map[string]int {
+	counts := map[string]int{}
+	items, _ := tasks.([]any)
+	for _, item := range items {
+		task, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		status, _ := task["Status"].(map[string]any)
+		if state, _ := status["State"].(string); state != "running" {
+			continue
+		}
+		if id, _ := task["ServiceID"].(string); id != "" {
+			counts[id]++
+		}
+	}
+	return counts
+}
+
+func summarizeContainers(raw any) []Container {
+	items, _ := raw.([]any)
+	out := make([]Container, 0, len(items))
+	for _, item := range items {
+		if len(out) == maxItems {
+			break
+		}
+		container, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, _ := container["Id"].(string)
+		if len(id) > 12 {
+			id = id[:12]
+		}
+		name := ""
+		if names, ok := container["Names"].([]any); ok && len(names) > 0 {
+			first, _ := names[0].(string)
+			name = strings.TrimPrefix(first, "/")
+		}
+		image, _ := container["Image"].(string)
+		state, _ := container["State"].(string)
+		status, _ := container["Status"].(string)
+		labels, _ := container["Labels"].(map[string]any)
+		service, _ := labels["com.docker.swarm.service.name"].(string)
+		out = append(out, Container{
+			ID:      id,
+			Name:    name,
+			Image:   stripDigest(image),
+			State:   state,
+			Status:  status,
+			Service: service,
+		})
+	}
+	return out
+}
+
+// stripDigest tira o "@sha256:..." que o Swarm acrescenta à imagem.
+func stripDigest(image string) string {
+	if at := strings.Index(image, "@"); at >= 0 {
+		return image[:at]
+	}
+	return image
+}

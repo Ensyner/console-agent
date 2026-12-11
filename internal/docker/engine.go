@@ -35,12 +35,27 @@ func NewSocket(path string) *Engine {
 	}
 }
 
+// ListServices devolve o resumo dos services, com réplicas em execução.
 func (e *Engine) ListServices(ctx context.Context) (any, error) {
-	return e.get(ctx, "/v1.41/services")
+	services, err := e.get(ctx, "/v1.41/services")
+	if err != nil {
+		return nil, err
+	}
+	filter := url.QueryEscape(`{"desired-state":["running"]}`)
+	tasks, err := e.get(ctx, "/v1.41/tasks?filters="+filter)
+	if err != nil {
+		return nil, err
+	}
+	return summarizeServices(services, tasks), nil
 }
 
+// ListContainers devolve o resumo de todos os containers, parados inclusive.
 func (e *Engine) ListContainers(ctx context.Context) (any, error) {
-	return e.get(ctx, "/v1.41/containers/json")
+	containers, err := e.get(ctx, "/v1.41/containers/json?all=true")
+	if err != nil {
+		return nil, err
+	}
+	return summarizeContainers(containers), nil
 }
 
 func (e *Engine) RestartService(ctx context.Context, name string) error {
