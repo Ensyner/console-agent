@@ -2,6 +2,7 @@ package operations
 
 import (
 	"context"
+	"time"
 
 	"console/agent/internal/host"
 )
@@ -13,9 +14,22 @@ type Docker interface {
 }
 
 type Outcome struct {
-	Status string
-	Result any
-	Error  string
+	Status string `json:"status"`
+	Result any    `json:"result,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// ExpiredMessage é o erro devolvido quando o pedido chega depois do prazo.
+const ExpiredMessage = "prazo vencido; operação não executada"
+
+// Overdue diz se o prazo já passou. Prazo zero (API antiga) nunca vence.
+func Overdue(deadline, now time.Time) bool {
+	return !deadline.IsZero() && !now.Before(deadline)
+}
+
+// Expired é o desfecho de um pedido vencido: nada é executado.
+func Expired() Outcome {
+	return failed(ExpiredMessage)
 }
 
 func Execute(ctx context.Context, name string, input map[string]any, snapshot host.Snapshot, engine Docker) Outcome {

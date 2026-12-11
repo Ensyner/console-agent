@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -23,6 +24,7 @@ type Runner struct {
 	plane   *plane.Client
 	engine  operations.Docker
 	started time.Time
+	now     func() time.Time
 }
 
 func New(cfg config.Config, logger *log.Logger) Runner {
@@ -33,6 +35,7 @@ func New(cfg config.Config, logger *log.Logger) Runner {
 		plane:   plane.New(cfg.ControlPlaneURL),
 		engine:  docker.NewSocket(""),
 		started: time.Now(),
+		now:     time.Now,
 	}
 }
 
@@ -93,18 +96,61 @@ func (r Runner) beat() error {
 	if err != nil {
 		return err
 	}
+	return r.runOperations(loaded.Credential, pending, snapshot)
+}
+
+// runOperations executa cada pedido uma única vez. O desfecho é gravado no
+// ledger antes do envio, para que um resultado que não chegou à API seja
+// reenviado no próximo heartbeat sem executar de novo.
+func (r Runner) runOperations(credential string, pending []plane.PendingOperation, snapshot host.Snapshot) error {
+	ledger, err := operations.LoadLedger(r.config.DataDir)
+	if err != nil {
+		return err
+	}
 	for _, operation := range pending {
-		outcome := operations.Execute(context.Background(), operation.Name, operation.Input, snapshot, r.engine)
-		reportErr := r.plane.Report(context.Background(), loaded.Credential, operation.ID, plane.Report{
-			Status: outcome.Status,
-			Result: outcome.Result,
-			Error:  outcome.Error,
-		})
-		if reportErr != nil {
-			r.logger.Printf("resultado da operação %s não entregue", operation.ID)
+		if _, done := ledger.Get(operation.ID); done {
+			r.logger.Printf("operação %s já executada; não repete", operation.ID)
+			continue
+		}
+		var outcome operations.Outcome
+		if operations.Overdue(operation.DeadlineAt, r.clock()) {
+			r.logger.Printf("operação %s chegou vencida; não executa", operation.ID)
+			outcome = operations.Expired()
+		} else {
+			outcome = operations.Execute(context.Background(), operation.Name, operation.Input, snapshot, r.engine)
+		}
+		ledger.Record(operation.ID, outcome, r.clock())
+		if err := ledger.Save(r.clock()); err != nil {
+			return err
 		}
 	}
-	return nil
+	for _, id := range ledger.Unreported() {
+		entry, _ := ledger.Get(id)
+		reportErr := r.plane.Report(context.Background(), credential, id, plane.Report{
+			Status: entry.Outcome.Status,
+			Result: entry.Outcome.Result,
+			Error:  entry.Outcome.Error,
+		})
+		var status *plane.StatusError
+		if errors.As(reportErr, &status) && status.Permanent() {
+			r.logger.Printf("resultado da operação %s recusado (%d); descartado", id, status.Code)
+			ledger.MarkReported(id)
+			continue
+		}
+		if reportErr != nil {
+			r.logger.Printf("resultado da operação %s não entregue; tenta no próximo heartbeat", id)
+			continue
+		}
+		ledger.MarkReported(id)
+	}
+	return ledger.Save(r.clock())
+}
+
+func (r Runner) clock() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
 }
 
 func (r Runner) ensureIdentity() error {

@@ -24,15 +24,30 @@ type Enrolled struct {
 }
 
 type PendingOperation struct {
-	ID    string         `json:"id"`
-	Name  string         `json:"name"`
-	Input map[string]any `json:"input"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Input      map[string]any `json:"input"`
+	DeadlineAt time.Time      `json:"deadlineAt"`
 }
 
 type Report struct {
 	Status string `json:"status"`
 	Result any    `json:"result,omitempty"`
 	Error  string `json:"error,omitempty"`
+}
+
+// StatusError é uma resposta fora de 2xx. Não carrega o corpo, que pode ter segredo.
+type StatusError struct {
+	Code int
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("control plane respondeu %d", e.Code)
+}
+
+// Permanent diz se repetir o mesmo pedido não adianta: 4xx, exceto 408 e 429.
+func (e *StatusError) Permanent() bool {
+	return e.Code >= 400 && e.Code < 500 && e.Code != 408 && e.Code != 429
 }
 
 func New(baseURL string) *Client {
@@ -107,7 +122,7 @@ func (c *Client) call(ctx context.Context, method, path, credential string, body
 		return err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("control plane respondeu %d", response.StatusCode)
+		return &StatusError{Code: response.StatusCode}
 	}
 	if out == nil || len(payload) == 0 {
 		return nil

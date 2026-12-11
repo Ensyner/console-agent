@@ -1,0 +1,166 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"console/agent/internal/config"
+	"console/agent/internal/host"
+	"console/agent/internal/plane"
+)
+
+type countingDocker struct{ lists int }
+
+func (d *countingDocker) ListServices(context.Context) (any, error) {
+	d.lists++
+	return []string{"web"}, nil
+}
+func (d *countingDocker) ListContainers(context.Context) (any, error)  { return nil, nil }
+func (d *countingDocker) RestartService(context.Context, string) error { return nil }
+
+type fakePlane struct {
+	mu       sync.Mutex
+	reports  map[string][]plane.Report
+	statuses []int
+}
+
+func (f *fakePlane) server(t *testing.T) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/agent-operations/"), "/result")
+		var report plane.Report
+		if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+			t.Errorf("corpo: %v", err)
+		}
+		f.reports[id] = append(f.reports[id], report)
+		status := http.StatusNoContent
+		if len(f.statuses) > 0 {
+			status, f.statuses = f.statuses[0], f.statuses[1:]
+		}
+		w.WriteHeader(status)
+	}))
+}
+
+func newTestRunner(t *testing.T, url string, engine *countingDocker, now time.Time) (Runner, *bytes.Buffer) {
+	var output bytes.Buffer
+	return Runner{
+		config: config.Config{
+			ControlPlaneURL:   url,
+			DataDir:           t.TempDir(),
+			HeartbeatInterval: time.Hour,
+		},
+		logger: log.New(&output, "", 0),
+		plane:  plane.New(url),
+		engine: engine,
+		now:    func() time.Time { return now },
+	}, &output
+}
+
+func TestOverdueOperationIsNotExecuted(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	fake := &fakePlane{reports: map[string][]plane.Report{}}
+	server := fake.server(t)
+	defer server.Close()
+	engine := &countingDocker{}
+	runner, _ := newTestRunner(t, server.URL, engine, now)
+
+	err := runner.runOperations("cred", []plane.PendingOperation{
+		{ID: "op-1", Name: "docker.service.list", DeadlineAt: now.Add(-time.Second)},
+	}, host.Snapshot{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if engine.lists != 0 {
+		t.Fatal("operação vencida não pode tocar no Docker")
+	}
+	got := fake.reports["op-1"]
+	if len(got) != 1 || got[0].Status != "failed" || !strings.Contains(got[0].Error, "prazo vencido") {
+		t.Fatalf("resultado: %+v", got)
+	}
+}
+
+func TestSameOperationRunsOnce(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	fake := &fakePlane{reports: map[string][]plane.Report{}}
+	server := fake.server(t)
+	defer server.Close()
+	engine := &countingDocker{}
+	runner, _ := newTestRunner(t, server.URL, engine, now)
+	op := plane.PendingOperation{ID: "op-1", Name: "docker.service.list", DeadlineAt: now.Add(time.Minute)}
+
+	for range 2 {
+		if err := runner.runOperations("cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if engine.lists != 1 {
+		t.Fatalf("executou %d vezes", engine.lists)
+	}
+	if len(fake.reports["op-1"]) != 1 {
+		t.Fatalf("resultado enviado %d vezes", len(fake.reports["op-1"]))
+	}
+}
+
+func TestUndeliveredResultIsResentWithoutRunningAgain(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	fake := &fakePlane{reports: map[string][]plane.Report{}, statuses: []int{http.StatusBadGateway}}
+	server := fake.server(t)
+	defer server.Close()
+	engine := &countingDocker{}
+	runner, output := newTestRunner(t, server.URL, engine, now)
+
+	op := plane.PendingOperation{ID: "op-1", Name: "docker.service.list", DeadlineAt: now.Add(time.Minute)}
+	if err := runner.runOperations("cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "tenta no próximo heartbeat") {
+		t.Fatalf("log: %s", output.String())
+	}
+	if err := runner.runOperations("cred", nil, host.Snapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	if engine.lists != 1 {
+		t.Fatalf("executou %d vezes", engine.lists)
+	}
+	got := fake.reports["op-1"]
+	if len(got) != 2 || got[1].Status != "completed" {
+		t.Fatalf("reenvios: %+v", got)
+	}
+	if err := runner.runOperations("cred", nil, host.Snapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.reports["op-1"]) != 2 {
+		t.Fatal("resultado entregue não deveria ser reenviado")
+	}
+}
+
+func TestRejectedResultIsDropped(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	fake := &fakePlane{reports: map[string][]plane.Report{}, statuses: []int{http.StatusNotFound}}
+	server := fake.server(t)
+	defer server.Close()
+	runner, output := newTestRunner(t, server.URL, &countingDocker{}, now)
+
+	op := plane.PendingOperation{ID: "op-1", Name: "host.metrics.read", DeadlineAt: now.Add(time.Minute)}
+	if err := runner.runOperations("cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.runOperations("cred", nil, host.Snapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.reports["op-1"]) != 1 {
+		t.Fatalf("404 não deveria ser repetido: %d envios", len(fake.reports["op-1"]))
+	}
+	if !strings.Contains(output.String(), "descartado") {
+		t.Fatalf("log: %s", output.String())
+	}
+}

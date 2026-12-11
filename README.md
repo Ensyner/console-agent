@@ -30,11 +30,12 @@ Catálogo atual:
 
 Na primeira subida com `ENROLLMENT_TOKEN`, o agente troca o token por uma credencial em `/agent-enroll` e grava `identity.json`. O token não é gravado nem logado. Com a identidade presente, o token é ignorado.
 
-O heartbeat envia versão, uptime, CPUs e as razões de memória e disco (nulas quando não dá para ler). A resposta traz as operações pendentes; cada uma é executada e o resultado volta em `/agent-operations/:id/result`. Sem o socket do Docker, as operações de Docker falham com mensagem explicada; o agente não instala o Docker.
+O heartbeat envia versão, uptime, CPUs e as razões de memória e disco (nulas quando não dá para ler). A resposta traz as operações pendentes; cada uma é executada e o resultado volta em `/agent-operations/:id/result`. Cada operação traz um prazo (`deadlineAt`). Se chegar vencida, o agente não executa e devolve falha com "prazo vencido". O desfecho de cada operação fica em `AGENT_DATA_DIR/operations.json` (0600) por 24 horas: a mesma operação nunca roda duas vezes, e um resultado que não chegou à API é reenviado no próximo heartbeat. Resposta 4xx da API (exceto 408 e 429) descarta o reenvio.
+
+Sem o socket do Docker, as operações de Docker falham com mensagem explicada; o agente não instala o Docker.
 
 ## O que ele ainda não faz
 
-- Recusar operação vencida e evitar reexecutar a mesma operação (depende do módulo `operations` da API, plano 04).
 - Rodar como serviço (systemd), binário publicado e script de instalação.
 - Terminal, SQL, Redis ou Kafka. Pacote novo só aparece junto com a operação que ele executa.
 

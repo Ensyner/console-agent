@@ -26,7 +26,7 @@ func TestEnrollAndHeartbeat(t *testing.T) {
 		case "/agent-heartbeat":
 			seenAuth = r.Header.Get("Authorization")
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"operations":[{"id":"op-1","name":"host.metrics.read"}]}`))
+			_, _ = w.Write([]byte(`{"operations":[{"id":"op-1","name":"host.metrics.read","input":{},"deadlineAt":"2026-12-11T12:05:00.000Z"}]}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -54,6 +54,9 @@ func TestEnrollAndHeartbeat(t *testing.T) {
 	if len(ops) != 1 || ops[0].Name != "host.metrics.read" {
 		t.Fatalf("operações: %+v", ops)
 	}
+	if !ops[0].DeadlineAt.Equal(time.Date(2026, 12, 11, 12, 5, 0, 0, time.UTC)) {
+		t.Fatalf("prazo: %v", ops[0].DeadlineAt)
+	}
 }
 
 func TestEnrollHidesTokenOnFailure(t *testing.T) {
@@ -69,5 +72,13 @@ func TestEnrollHidesTokenOnFailure(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "segredo-do-token") {
 		t.Fatalf("erro vazou o token: %s", err.Error())
+	}
+}
+
+func TestStatusErrorPermanent(t *testing.T) {
+	for code, permanent := range map[int]bool{400: true, 401: true, 404: true, 409: true, 408: false, 429: false, 500: false, 502: false} {
+		if (&StatusError{Code: code}).Permanent() != permanent {
+			t.Fatalf("%d: esperava permanente=%v", code, permanent)
+		}
 	}
 }
