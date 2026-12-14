@@ -73,7 +73,7 @@ func TestOverdueOperationIsNotExecuted(t *testing.T) {
 	engine := &countingDocker{}
 	runner, _ := newTestRunner(t, server.URL, engine, now)
 
-	err := runner.runOperations("cred", []plane.PendingOperation{
+	err := runner.runOperations(context.Background(), "cred", []plane.PendingOperation{
 		{ID: "op-1", Name: "docker.service.list", DeadlineAt: now.Add(-time.Second)},
 	}, host.Snapshot{})
 	if err != nil {
@@ -98,7 +98,7 @@ func TestSameOperationRunsOnce(t *testing.T) {
 	op := plane.PendingOperation{ID: "op-1", Name: "docker.service.list", DeadlineAt: now.Add(time.Minute)}
 
 	for range 2 {
-		if err := runner.runOperations("cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
+		if err := runner.runOperations(context.Background(), "cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -119,13 +119,13 @@ func TestUndeliveredResultIsResentWithoutRunningAgain(t *testing.T) {
 	runner, output := newTestRunner(t, server.URL, engine, now)
 
 	op := plane.PendingOperation{ID: "op-1", Name: "docker.service.list", DeadlineAt: now.Add(time.Minute)}
-	if err := runner.runOperations("cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
+	if err := runner.runOperations(context.Background(), "cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(output.String(), "tenta no próximo heartbeat") {
 		t.Fatalf("log: %s", output.String())
 	}
-	if err := runner.runOperations("cred", nil, host.Snapshot{}); err != nil {
+	if err := runner.runOperations(context.Background(), "cred", nil, host.Snapshot{}); err != nil {
 		t.Fatal(err)
 	}
 	if engine.lists != 1 {
@@ -135,7 +135,7 @@ func TestUndeliveredResultIsResentWithoutRunningAgain(t *testing.T) {
 	if len(got) != 2 || got[1].Status != "completed" {
 		t.Fatalf("reenvios: %+v", got)
 	}
-	if err := runner.runOperations("cred", nil, host.Snapshot{}); err != nil {
+	if err := runner.runOperations(context.Background(), "cred", nil, host.Snapshot{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(fake.reports["op-1"]) != 2 {
@@ -151,10 +151,10 @@ func TestRejectedResultIsDropped(t *testing.T) {
 	runner, output := newTestRunner(t, server.URL, &countingDocker{}, now)
 
 	op := plane.PendingOperation{ID: "op-1", Name: "host.metrics.read", DeadlineAt: now.Add(time.Minute)}
-	if err := runner.runOperations("cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
+	if err := runner.runOperations(context.Background(), "cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := runner.runOperations("cred", nil, host.Snapshot{}); err != nil {
+	if err := runner.runOperations(context.Background(), "cred", nil, host.Snapshot{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(fake.reports["op-1"]) != 1 {

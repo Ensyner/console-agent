@@ -1,0 +1,54 @@
+# Agente do console. Instale em /etc/systemd/system/console-agent.service.
+# Config em /etc/console-agent/agent.env (root, 0600). Dados em /var/lib/console-agent.
+[Unit]
+Description=console agent
+Documentation=https://github.com/Ensyner/console-agent
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+User=console-agent
+Group=console-agent
+# O socket do Docker é do grupo docker. Sem Docker na VPS, o grupo pode não existir:
+# o script de instalação só acrescenta esta linha quando ele existe.
+#SupplementaryGroups=docker
+EnvironmentFile=/etc/console-agent/agent.env
+Environment=AGENT_DATA_DIR=/var/lib/console-agent
+ExecStart=/usr/local/bin/console-agent
+Restart=always
+RestartSec=5
+# 78 = configuração inválida, token recusado ou credencial revogada: reiniciar não adianta.
+RestartPreventExitStatus=78
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+StateDirectory=console-agent
+StateDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+[Install]
+WantedBy=multi-user.target

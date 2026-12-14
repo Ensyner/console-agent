@@ -39,8 +39,16 @@ func New(cfg config.Config, logger *log.Logger) Runner {
 	}
 }
 
+// FatalError é o que não melhora com outra tentativa: token de instalação
+// recusado ou credencial revogada. O processo sai para não insistir.
+type FatalError struct{ Reason string }
+
+func (e *FatalError) Error() string { return e.Reason }
+
+// Run só devolve erro fatal. Falha de rede ou da API vira log e o ciclo
+// tenta de novo no próximo intervalo.
 func (r Runner) Run(ctx context.Context) error {
-	if err := r.beat(); err != nil {
+	if err := r.tick(ctx); err != nil {
 		return err
 	}
 	ticker := time.NewTicker(r.config.HeartbeatInterval)
@@ -50,14 +58,27 @@ func (r Runner) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			if err := r.beat(); err != nil {
+			if err := r.tick(ctx); err != nil {
 				return err
 			}
 		}
 	}
 }
 
-func (r Runner) beat() error {
+func (r Runner) tick(ctx context.Context) error {
+	err := r.beat(ctx)
+	if err == nil || ctx.Err() != nil {
+		return nil
+	}
+	var fatal *FatalError
+	if errors.As(err, &fatal) {
+		return fatal
+	}
+	r.logger.Printf("ciclo falhou: %v; tenta de novo em %s", err, r.config.HeartbeatInterval)
+	return nil
+}
+
+func (r Runner) beat(ctx context.Context) error {
 	snapshot := r.collect(r.config.DataDir)
 	identity := "ausente"
 	if enrollment.HasIdentity(r.config.DataDir) {
@@ -76,7 +97,7 @@ func (r Runner) beat() error {
 	if r.plane == nil {
 		return nil
 	}
-	if err := r.ensureIdentity(); err != nil {
+	if err := r.ensureIdentity(ctx); err != nil {
 		return err
 	}
 	if !enrollment.HasIdentity(r.config.DataDir) {
@@ -87,22 +108,26 @@ func (r Runner) beat() error {
 		return err
 	}
 	pending, err := r.plane.Heartbeat(
-		context.Background(),
+		ctx,
 		loaded.Credential,
 		version,
 		int(time.Since(r.started).Seconds()),
 		snapshot,
 	)
+	var status *plane.StatusError
+	if errors.As(err, &status) && (status.Code == 401 || status.Code == 403) {
+		return &FatalError{Reason: "credencial do agente recusada; reinstale pela ficha do servidor"}
+	}
 	if err != nil {
 		return err
 	}
-	return r.runOperations(loaded.Credential, pending, snapshot)
+	return r.runOperations(ctx, loaded.Credential, pending, snapshot)
 }
 
 // runOperations executa cada pedido uma única vez. O desfecho é gravado no
 // ledger antes do envio, para que um resultado que não chegou à API seja
 // reenviado no próximo heartbeat sem executar de novo.
-func (r Runner) runOperations(credential string, pending []plane.PendingOperation, snapshot host.Snapshot) error {
+func (r Runner) runOperations(ctx context.Context, credential string, pending []plane.PendingOperation, snapshot host.Snapshot) error {
 	ledger, err := operations.LoadLedger(r.config.DataDir)
 	if err != nil {
 		return err
@@ -126,7 +151,7 @@ func (r Runner) runOperations(credential string, pending []plane.PendingOperatio
 	}
 	for _, id := range ledger.Unreported() {
 		entry, _ := ledger.Get(id)
-		reportErr := r.plane.Report(context.Background(), credential, id, plane.Report{
+		reportErr := r.plane.Report(ctx, credential, id, plane.Report{
 			Status: entry.Outcome.Status,
 			Result: entry.Outcome.Result,
 			Error:  entry.Outcome.Error,
@@ -153,13 +178,17 @@ func (r Runner) clock() time.Time {
 	return time.Now()
 }
 
-func (r Runner) ensureIdentity() error {
+func (r Runner) ensureIdentity(ctx context.Context) error {
 	if enrollment.HasIdentity(r.config.DataDir) || r.config.EnrollmentToken == "" {
 		return nil
 	}
-	enrolled, err := r.plane.Enroll(context.Background(), r.config.EnrollmentToken)
+	enrolled, err := r.plane.Enroll(ctx, r.config.EnrollmentToken)
+	var status *plane.StatusError
+	if errors.As(err, &status) && status.Permanent() {
+		return &FatalError{Reason: "token de instalação recusado; gere outro na ficha do servidor"}
+	}
 	if err != nil {
-		return fmt.Errorf("enrollment recusado")
+		return fmt.Errorf("enrollment: %w", err)
 	}
 	if err := enrollment.Save(r.config.DataDir, enrollment.Identity{
 		AgentID:    enrolled.AgentID,

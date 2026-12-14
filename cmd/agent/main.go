@@ -11,33 +11,56 @@ import (
 
 	"console/agent/internal/config"
 	"console/agent/internal/core"
+	"console/agent/internal/enrollment"
 )
 
+// exitConfig (EX_CONFIG) diz ao systemd que reiniciar não adianta: a unit usa
+// RestartPreventExitStatus=78.
+const exitConfig = 78
+
 func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
+	logger := newLogger()
+	code, err := run(logger)
+	if err != nil {
+		logger.Print(err)
 	}
+	os.Exit(code)
 }
 
-func run() error {
+// Sob o systemd o journal já carimba a hora; fora dele o log leva data e hora.
+func newLogger() *log.Logger {
+	flags := log.LstdFlags
+	if os.Getenv("JOURNAL_STREAM") != "" {
+		flags = 0
+	}
+	return log.New(os.Stdout, "", flags)
+}
+
+func run(logger *log.Logger) (int, error) {
 	cfg, err := config.Load()
 	if err != nil {
-		return err
+		return exitConfig, fmt.Errorf("configuração: %w", err)
+	}
+	if cfg.EnrollmentToken == "" && !enrollment.HasIdentity(cfg.DataDir) {
+		return exitConfig, errors.New("configuração: sem identidade em AGENT_DATA_DIR e sem ENROLLMENT_TOKEN")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	logger := log.New(os.Stdout, "", log.LstdFlags)
 	logger.Printf("agente iniciado; control plane %s", cfg.ControlPlaneURL)
-	if cfg.EnrollmentToken != "" {
+	if cfg.EnrollmentToken != "" && !enrollment.HasIdentity(cfg.DataDir) {
 		logger.Print("token de instalação presente")
 	}
 
 	err = core.New(cfg, logger).Run(ctx)
-	if err != nil && !errors.Is(err, context.Canceled) {
-		return fmt.Errorf("ciclo do agente: %w", err)
+	var fatal *core.FatalError
+	if errors.As(err, &fatal) {
+		return exitConfig, fatal
+	}
+	if err != nil {
+		return 1, fmt.Errorf("ciclo do agente: %w", err)
 	}
 	logger.Print("agente encerrado")
-	return nil
+	return 0, nil
 }

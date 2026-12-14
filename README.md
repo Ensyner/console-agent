@@ -12,7 +12,8 @@ Binário único, módulo `console/agent`, sem CGO e sem framework. Go 1.24 ou ma
 
 | Pacote | Função |
 | --- | --- |
-| `cmd/agent` | Sobe o processo, lê a config, trata SIGINT/SIGTERM e chama o ciclo |
+| `cmd/agent` | Sobe o processo, lê a config, trata SIGINT/SIGTERM e chama o ciclo. Sai com 78 quando reiniciar não adianta |
+| `deploy` | Unit do systemd e exemplo do arquivo de env, embutidos no binário para o script de instalação |
 | `internal/config` | Exige `CONTROL_PLANE_URL`. Lê token, diretório de dados e intervalo |
 | `internal/enrollment` | Lê e grava `identity.json` (permissão 0600) em `AGENT_DATA_DIR` |
 | `internal/plane` | Cliente HTTP da API: `/agent-enroll`, `/agent-heartbeat` e `/agent-operations/:id/result` |
@@ -36,7 +37,7 @@ Sem o socket do Docker, as operações de Docker falham com mensagem explicada; 
 
 ## O que ele ainda não faz
 
-- Rodar como serviço (systemd), binário publicado e script de instalação.
+- Binário publicado e script de instalação.
 - Terminal, SQL, Redis ou Kafka. Pacote novo só aparece junto com a operação que ele executa.
 
 ## Configuração
@@ -69,6 +70,32 @@ make fmt
 O `make validate` do projeto pai detecta o `go.mod` e roda `go test ./...` aqui. Nos outros apps ele continua rodando `yarn validate`.
 
 Encerre com Ctrl+C. O processo registra o encerramento e sai.
+
+## Na VPS (systemd)
+
+A unit está em [deploy/systemd/console-agent.service](./deploy/systemd/console-agent.service). Instalação manual, até o script existir:
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin console-agent
+sudo install -m 0755 bin/agent /usr/local/bin/console-agent
+sudo install -d -m 0700 /etc/console-agent
+sudo install -m 0600 deploy/systemd/agent.env.example /etc/console-agent/agent.env   # preencha URL e token
+sudo install -m 0644 deploy/systemd/console-agent.service /etc/systemd/system/
+# Com Docker na VPS: descomente SupplementaryGroups=docker na unit.
+sudo systemctl daemon-reload
+sudo systemctl enable --now console-agent
+journalctl -u console-agent -f
+```
+
+- Roda como `console-agent`, sem capabilities, com o sistema de arquivos só leitura. Só grava em `/var/lib/console-agent` (0700).
+- O systemd lê `/etc/console-agent/agent.env` como root, então o arquivo fica 0600. Depois da primeira subida, o token pode sair dele.
+- Queda de rede ou erro 5xx da API vira log, e o ciclo tenta de novo no próximo intervalo. O processo não cai por isso.
+- Sai com 78 e o systemd não reinicia (`RestartPreventExitStatus=78`) quando falta config, o token de instalação foi recusado ou a credencial foi revogada (401/403). Para voltar: gere um token novo na ficha, ponha no env, apague `identity.json` e reinicie o serviço.
+- No `SIGTERM`, os pedidos em curso à API são cancelados e o processo sai. Um resultado que não chegou fica no `operations.json` e é reenviado na próxima subida.
+- Sob o systemd o log sai sem data, porque o journal já carimba a hora.
+- Quem está no grupo `docker` tem, na prática, poder de root na VPS. É o custo de falar com o socket; o catálogo fechado é o que limita o agente.
+
+`systemd-analyze security` dá 1.5 (OK) para esta unit.
 
 ## Limites de segurança
 
