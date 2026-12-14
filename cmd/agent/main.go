@@ -19,6 +19,10 @@ import (
 const exitConfig = 78
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "version") {
+		fmt.Println(core.Version)
+		return
+	}
 	logger := newLogger()
 	code, err := run(logger)
 	if err != nil {
@@ -48,7 +52,7 @@ func run(logger *log.Logger) (int, error) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	logger.Printf("agente iniciado; control plane %s", cfg.ControlPlaneURL)
+	logger.Printf("agente %s iniciado; control plane %s", core.Version, cfg.ControlPlaneURL)
 	if cfg.EnrollmentToken != "" && !enrollment.HasIdentity(cfg.DataDir) {
 		logger.Print("token de instalação presente")
 	}

@@ -37,7 +37,7 @@ Sem o socket do Docker, as operações de Docker falham com mensagem explicada; 
 
 ## O que ele ainda não faz
 
-- Binário publicado e script de instalação.
+- Script de instalação.
 - Terminal, SQL, Redis ou Kafka. Pacote novo só aparece junto com a operação que ele executa.
 
 ## Configuração
@@ -62,10 +62,25 @@ go run ./cmd/agent
 Binário:
 
 ```bash
-make build    # bin/agent
+make build    # bin/agent, com a versão do git describe
 make test
 make fmt
+make dist     # dist/: linux amd64 e arm64 estáticos + SHA256SUMS
 ```
+
+## Release
+
+A tag `vX.Y.Z` na main dispara `.github/workflows/release.yml`: testa, gera `make dist VERSION=<tag>`, confere que `--version` devolve a tag e publica no GitHub Releases:
+
+- `console-agent_linux_amd64`
+- `console-agent_linux_arm64`
+- `SHA256SUMS`
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+Os binários são estáticos (`CGO_ENABLED=0`, `-trimpath`), então rodam em qualquer Linux sem dependência. A versão vai no heartbeat e aparece na ficha do servidor. `console-agent --version` mostra a versão sem subir o agente. Build sem tag mostra `dev`. O `.github/workflows/ci.yml` roda formatação, vet, testes e o build a cada push na main e em PR.
 
 O `make validate` do projeto pai detecta o `go.mod` e roda `go test ./...` aqui. Nos outros apps ele continua rodando `yarn validate`.
 

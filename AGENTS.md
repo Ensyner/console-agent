@@ -13,7 +13,8 @@ Go (módulo `console/agent`). Sem CGO, sem framework. Roda no host da VPS, fora 
 - `internal/enrollment`: caminho da identidade. O token de instalação não é credencial permanente e não é gravado aqui.
 - `internal/host`: leitura local de CPU, memória (`/proc/meminfo`, só Linux) e disco.
 - `internal/operations`: catálogo fechado de operações. Comando de shell arbitrário não entra.
-- `internal/core`: ciclo até o processo receber sinal. Ainda não abre conexão com a API.
+- `internal/core`: ciclo até o processo receber sinal: enrollment, heartbeat, operações. `core.Version` vem do build.
+- `deploy`: unit do systemd e env de exemplo, embutidos.
 
 ## Regras
 
@@ -27,7 +28,8 @@ Go (módulo `console/agent`). Sem CGO, sem framework. Roda no host da VPS, fora 
 
 ```bash
 go test ./...
-go build -o bin/agent ./cmd/agent
+make build          # bin/agent
+make dist           # binários de release + SHA256SUMS
 CONTROL_PLANE_URL=http://localhost:3001 go run ./cmd/agent
 ```
 

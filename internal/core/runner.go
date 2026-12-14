@@ -15,7 +15,9 @@ import (
 	"console/agent/internal/plane"
 )
 
-const version = "0.1.0"
+// Version vem do build (-ldflags "-X console/agent/internal/core.Version=v0.2.0").
+// Sem isso, "dev".
+var Version = "dev"
 
 type Runner struct {
 	config  config.Config
@@ -110,7 +112,7 @@ func (r Runner) beat(ctx context.Context) error {
 	pending, err := r.plane.Heartbeat(
 		ctx,
 		loaded.Credential,
-		version,
+		Version,
 		int(time.Since(r.started).Seconds()),
 		snapshot,
 	)

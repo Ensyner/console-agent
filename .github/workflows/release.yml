@@ -1,0 +1,29 @@
+name: release
+
+# Tag vX.Y.Z na main publica os binários linux amd64/arm64 e o SHA256SUMS
+# como release do GitHub. O script de instalação baixa daqui e confere o hash.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make fmt-check
+      - run: make vet
+      - run: make test
+      - run: make dist VERSION=${GITHUB_REF_NAME}
+      - name: Confere a versão embutida
+        run: test "$(./dist/console-agent_linux_amd64 --version)" = "${GITHUB_REF_NAME}"
+      - name: Publica a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/* --verify-tag --generate-notes --title "${GITHUB_REF_NAME}"
