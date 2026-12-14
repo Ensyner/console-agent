@@ -49,3 +49,21 @@ func hasLine(text, want string) bool {
 	}
 	return false
 }
+
+func TestInstallScriptVerifiesAndCleansToken(t *testing.T) {
+	for _, want := range []string{
+		"set -eu",
+		"sha256sum -c",
+		"print-unit",
+		"umask 077",
+		"s/^ENROLLMENT_TOKEN=.*/ENROLLMENT_TOKEN=/",
+		"SupplementaryGroups=docker",
+	} {
+		if !strings.Contains(InstallScript, want) {
+			t.Errorf("install.sh sem %q", want)
+		}
+	}
+	if strings.Contains(InstallScript, "curl -k") || strings.Contains(InstallScript, "--insecure") {
+		t.Error("install.sh não pode desligar o TLS")
+	}
+}

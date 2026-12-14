@@ -9,3 +9,6 @@ var SystemdUnit string
 
 //go:embed systemd/agent.env.example
 var EnvExample string
+
+//go:embed install.sh
+var InstallScript string

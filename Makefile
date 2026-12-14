@@ -31,7 +31,8 @@ dist: clean ## Binários estáticos de release em dist/ com SHA256SUMS
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -buildvcs=false \
 			-ldflags "$(LDFLAGS)" -o dist/console-agent_$${os}_$${arch} ./cmd/agent || exit 1; \
 	done
-	cd dist && sha256sum console-agent_* > SHA256SUMS
+	install -m 0755 deploy/install.sh dist/install.sh
+	cd dist && sha256sum console-agent_* install.sh > SHA256SUMS
 
 clean:
 	rm -rf dist

@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"console/agent/deploy"
 	"console/agent/internal/config"
 	"console/agent/internal/core"
 	"console/agent/internal/enrollment"
@@ -19,9 +20,16 @@ import (
 const exitConfig = 78
 
 func main() {
-	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "version") {
-		fmt.Println(core.Version)
-		return
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "--version", "version":
+			fmt.Println(core.Version)
+			return
+		case "print-unit":
+			// O script de instalação grava a unit da mesma versão do binário.
+			fmt.Print(deploy.SystemdUnit)
+			return
+		}
 	}
 	logger := newLogger()
 	code, err := run(logger)

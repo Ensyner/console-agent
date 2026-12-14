@@ -13,7 +13,7 @@ Binário único, módulo `console/agent`, sem CGO e sem framework. Go 1.24 ou ma
 | Pacote | Função |
 | --- | --- |
 | `cmd/agent` | Sobe o processo, lê a config, trata SIGINT/SIGTERM e chama o ciclo. Sai com 78 quando reiniciar não adianta |
-| `deploy` | Unit do systemd e exemplo do arquivo de env, embutidos no binário para o script de instalação |
+| `deploy` | Script de instalação, unit do systemd e exemplo do arquivo de env. A unit vai embutida no binário (`print-unit`) |
 | `internal/config` | Exige `CONTROL_PLANE_URL`. Lê token, diretório de dados e intervalo |
 | `internal/enrollment` | Lê e grava `identity.json` (permissão 0600) em `AGENT_DATA_DIR` |
 | `internal/plane` | Cliente HTTP da API: `/agent-enroll`, `/agent-heartbeat` e `/agent-operations/:id/result` |
@@ -37,7 +37,6 @@ Sem o socket do Docker, as operações de Docker falham com mensagem explicada; 
 
 ## O que ele ainda não faz
 
-- Script de instalação.
 - Terminal, SQL, Redis ou Kafka. Pacote novo só aparece junto com a operação que ele executa.
 
 ## Configuração
@@ -74,6 +73,7 @@ A tag `vX.Y.Z` na main dispara `.github/workflows/release.yml`: testa, gera `mak
 
 - `console-agent_linux_amd64`
 - `console-agent_linux_arm64`
+- `install.sh`
 - `SHA256SUMS`
 
 ```bash
@@ -88,7 +88,23 @@ Encerre com Ctrl+C. O processo registra o encerramento e sai.
 
 ## Na VPS (systemd)
 
-A unit está em [deploy/systemd/console-agent.service](./deploy/systemd/console-agent.service). Instalação manual, até o script existir:
+O comando sai pronto da ficha do servidor:
+
+```bash
+curl -fsSL https://github.com/Ensyner/console-agent/releases/latest/download/install.sh \
+  | sudo sh -s -- --url https://api.exemplo.com --token TOKEN
+```
+
+O [deploy/install.sh](./deploy/install.sh) (POSIX `sh`):
+
+1. Confere root, Linux, systemd e a arquitetura (amd64 ou arm64).
+2. Baixa o binário e o `SHA256SUMS` da release e confere o hash. Se não bater, não instala nada.
+3. Cria o usuário `console-agent`, grava `/etc/console-agent/agent.env` (0600) e a unit que o próprio binário imprime (`console-agent print-unit`). Com o grupo `docker` presente, liga `SupplementaryGroups=docker`.
+4. Sobe o serviço, espera o registro (`identity.json`) por até 30 s e apaga o token do arquivo de env.
+
+Atualizar para a última versão: `curl -fsSL .../install.sh | sudo sh` (mantém config e identidade). Versão fixa: `--version vX.Y.Z`. Rodar de novo com `--token` reinstala com token novo e guarda a identidade antiga como `.bak`.
+
+Instalação manual, sem o script:
 
 ```bash
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin console-agent
