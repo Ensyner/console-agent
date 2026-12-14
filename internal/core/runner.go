@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"console/agent/internal/config"
@@ -27,7 +28,24 @@ type Runner struct {
 	engine  operations.Docker
 	started time.Time
 	now     func() time.Time
+	// state é compartilhado entre o heartbeat e o canal rápido.
+	state *sharedState
 }
+
+// sharedState serializa o uso do ledger e guarda em memória o resultado das
+// operações de conector, que não vai para o disco.
+type sharedState struct {
+	mu       sync.Mutex
+	volatile map[string]any
+}
+
+func newSharedState() *sharedState {
+	return &sharedState{volatile: map[string]any{}}
+}
+
+// ResultLostMessage é o desfecho de um resultado de conector que se perdeu
+// num reinício antes de chegar à API.
+const ResultLostMessage = "resultado perdido: o agente reiniciou antes de enviar"
 
 func New(cfg config.Config, logger *log.Logger) Runner {
 	return Runner{
@@ -38,6 +56,7 @@ func New(cfg config.Config, logger *log.Logger) Runner {
 		engine:  docker.NewSocket(""),
 		started: time.Now(),
 		now:     time.Now,
+		state:   newSharedState(),
 	}
 }
 
@@ -50,9 +69,13 @@ func (e *FatalError) Error() string { return e.Reason }
 // Run só devolve erro fatal. Falha de rede ou da API vira log e o ciclo
 // tenta de novo no próximo intervalo.
 func (r Runner) Run(ctx context.Context) error {
+	if r.state == nil {
+		r.state = newSharedState()
+	}
 	if err := r.tick(ctx); err != nil {
 		return err
 	}
+	go r.waitLoop(ctx)
 	ticker := time.NewTicker(r.config.HeartbeatInterval)
 	defer ticker.Stop()
 	for {
@@ -130,6 +153,11 @@ func (r Runner) beat(ctx context.Context) error {
 // ledger antes do envio, para que um resultado que não chegou à API seja
 // reenviado no próximo heartbeat sem executar de novo.
 func (r Runner) runOperations(ctx context.Context, credential string, pending []plane.PendingOperation, snapshot host.Snapshot) error {
+	if r.state == nil {
+		r.state = newSharedState()
+	}
+	r.state.mu.Lock()
+	defer r.state.mu.Unlock()
 	ledger, err := operations.LoadLedger(r.config.DataDir)
 	if err != nil {
 		return err
@@ -146,22 +174,37 @@ func (r Runner) runOperations(ctx context.Context, credential string, pending []
 		} else {
 			outcome = operations.Execute(context.Background(), operation.Name, operation.Input, snapshot, r.engine)
 		}
-		ledger.Record(operation.ID, outcome, r.clock())
+		if operations.IsConnector(operation.Name) {
+			r.state.volatile[operation.ID] = outcome.Result
+			ledger.RecordVolatile(operation.ID, outcome, r.clock())
+		} else {
+			ledger.Record(operation.ID, outcome, r.clock())
+		}
 		if err := ledger.Save(r.clock()); err != nil {
 			return err
 		}
 	}
 	for _, id := range ledger.Unreported() {
 		entry, _ := ledger.Get(id)
-		reportErr := r.plane.Report(ctx, credential, id, plane.Report{
+		report := plane.Report{
 			Status: entry.Outcome.Status,
 			Result: entry.Outcome.Result,
 			Error:  entry.Outcome.Error,
-		})
+		}
+		if entry.Volatile && entry.Outcome.Status == "completed" {
+			result, kept := r.state.volatile[id]
+			if kept {
+				report.Result = result
+			} else {
+				report = plane.Report{Status: "failed", Error: ResultLostMessage}
+			}
+		}
+		reportErr := r.plane.Report(ctx, credential, id, report)
 		var status *plane.StatusError
 		if errors.As(reportErr, &status) && status.Permanent() {
 			r.logger.Printf("resultado da operação %s recusado (%d); descartado", id, status.Code)
 			ledger.MarkReported(id)
+			delete(r.state.volatile, id)
 			continue
 		}
 		if reportErr != nil {
@@ -169,6 +212,7 @@ func (r Runner) runOperations(ctx context.Context, credential string, pending []
 			continue
 		}
 		ledger.MarkReported(id)
+		delete(r.state.volatile, id)
 	}
 	return ledger.Save(r.clock())
 }
@@ -200,4 +244,54 @@ func (r Runner) ensureIdentity(ctx context.Context) error {
 	}
 	r.logger.Print("identidade gravada")
 	return nil
+}
+
+// Pausas do canal rápido: depois de erro e quando a API ainda não tem a rota.
+const (
+	waitRetryDelay       = 5 * time.Second
+	waitUnsupportedDelay = 5 * time.Minute
+)
+
+// waitLoop é o canal rápido (ADR-006): fica em long-poll na API e executa
+// assim que chega operação, sem esperar o próximo heartbeat. O heartbeat
+// continua sendo quem decide erro fatal (credencial recusada).
+func (r Runner) waitLoop(ctx context.Context) {
+	for ctx.Err() == nil {
+		delay := r.waitOnce(ctx)
+		if delay == 0 {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+	}
+}
+
+func (r Runner) waitOnce(ctx context.Context) time.Duration {
+	if r.plane == nil || !enrollment.HasIdentity(r.config.DataDir) {
+		return waitRetryDelay
+	}
+	loaded, err := enrollment.Load(r.config.DataDir)
+	if err != nil {
+		return waitRetryDelay
+	}
+	pending, err := r.plane.Wait(ctx, loaded.Credential)
+	var status *plane.StatusError
+	if errors.As(err, &status) && (status.Code == 404 || status.Code == 405) {
+		return waitUnsupportedDelay
+	}
+	if err != nil {
+		return waitRetryDelay
+	}
+	if len(pending) == 0 {
+		return 0
+	}
+	snapshot := r.collect(r.config.DataDir)
+	if err := r.runOperations(ctx, loaded.Credential, pending, snapshot); err != nil {
+		r.logger.Printf("canal rápido: %v", err)
+		return waitRetryDelay
+	}
+	return 0
 }

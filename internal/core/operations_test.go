@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"console/agent/internal/config"
 	"console/agent/internal/host"
+	"console/agent/internal/operations"
 	"console/agent/internal/plane"
 )
 
@@ -62,6 +64,7 @@ func newTestRunner(t *testing.T, url string, engine *countingDocker, now time.Ti
 		plane:  plane.New(url),
 		engine: engine,
 		now:    func() time.Time { return now },
+		state:  newSharedState(),
 	}, &output
 }
 
@@ -162,5 +165,40 @@ func TestRejectedResultIsDropped(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), "descartado") {
 		t.Fatalf("log: %s", output.String())
+	}
+}
+
+func TestConnectorSecretNeverReachesDiskOrReport(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	fake := &fakePlane{reports: map[string][]plane.Report{}}
+	server := fake.server(t)
+	defer server.Close()
+	runner, output := newTestRunner(t, server.URL, &countingDocker{}, now)
+	op := plane.PendingOperation{
+		ID:         "op-redis",
+		Name:       "connector.redis.ping",
+		DeadlineAt: now.Add(time.Minute),
+		Input: map[string]any{
+			"connectionId": "c-1",
+			"connection":   map[string]any{"kind": "redis", "host": "127.0.0.1", "port": float64(1)},
+			"secret":       "S3nh4-do-redis",
+		},
+	}
+
+	if err := runner.runOperations(context.Background(), "cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	got := fake.reports["op-redis"]
+	if len(got) != 1 || got[0].Status != "failed" {
+		t.Fatalf("porta fechada deveria falhar: %+v", got)
+	}
+	ledger, err := os.ReadFile(operations.LedgerPath(runner.config.DataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, place := range []string{string(ledger), got[0].Error, output.String()} {
+		if strings.Contains(place, "S3nh4-do-redis") || strings.Contains(place, "127.0.0.1:1") {
+			t.Fatalf("segredo ou alvo vazou: %q", place)
+		}
 	}
 }

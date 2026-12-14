@@ -16,6 +16,8 @@ import (
 type Client struct {
 	baseURL string
 	http    *http.Client
+	// waitHTTP segura o long-poll: a API responde em até 25 s.
+	waitHTTP *http.Client
 }
 
 type Enrolled struct {
@@ -52,8 +54,9 @@ func (e *StatusError) Permanent() bool {
 
 func New(baseURL string) *Client {
 	return &Client{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    &http.Client{Timeout: 15 * time.Second},
+		baseURL:  strings.TrimRight(baseURL, "/"),
+		http:     &http.Client{Timeout: 15 * time.Second},
+		waitHTTP: &http.Client{Timeout: 40 * time.Second},
 	}
 }
 
@@ -93,12 +96,28 @@ func (c *Client) Heartbeat(ctx context.Context, credential, version string, upti
 	return response.Operations, nil
 }
 
+// Wait é o canal rápido (ADR-006): a API segura o pedido até haver operação
+// para este servidor ou até o prazo dela, e responde no formato do heartbeat.
+func (c *Client) Wait(ctx context.Context, credential string) ([]PendingOperation, error) {
+	var response struct {
+		Operations []PendingOperation `json:"operations"`
+	}
+	if err := c.do(ctx, c.waitHTTP, http.MethodPost, "/agent-operations/wait", credential, map[string]any{}, &response); err != nil {
+		return nil, err
+	}
+	return response.Operations, nil
+}
+
 func (c *Client) Report(ctx context.Context, credential, operationID string, report Report) error {
 	path := "/agent-operations/" + operationID + "/result"
 	return c.call(ctx, http.MethodPost, path, credential, report, nil)
 }
 
 func (c *Client) call(ctx context.Context, method, path, credential string, body any, out any) error {
+	return c.do(ctx, c.http, method, path, credential, body, out)
+}
+
+func (c *Client) do(ctx context.Context, client *http.Client, method, path, credential string, body any, out any) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -112,7 +131,7 @@ func (c *Client) call(ctx context.Context, method, path, credential string, body
 	if credential != "" {
 		request.Header.Set("Authorization", "Bearer "+credential)
 	}
-	response, err := c.http.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return fmt.Errorf("control plane indisponível")
 	}

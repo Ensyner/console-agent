@@ -5,6 +5,8 @@ const (
 	DockerServiceList    = "docker.service.list"
 	DockerContainerList  = "docker.container.list"
 	DockerServiceRestart = "docker.service.restart"
+	PostgresPing         = "connector.postgres.ping"
+	RedisPing            = "connector.redis.ping"
 )
 
 var catalog = map[string]struct{}{
@@ -12,6 +14,8 @@ var catalog = map[string]struct{}{
 	DockerServiceList:    {},
 	DockerContainerList:  {},
 	DockerServiceRestart: {},
+	PostgresPing:         {},
+	RedisPing:            {},
 }
 
 func Known(name string) bool {

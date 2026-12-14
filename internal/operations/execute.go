@@ -2,8 +2,10 @@ package operations
 
 import (
 	"context"
+	"strings"
 	"time"
 
+	"console/agent/internal/connectors"
 	"console/agent/internal/host"
 )
 
@@ -43,6 +45,10 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return fromDocker(engine, func() (any, error) { return engine.ListServices(ctx) })
 	case DockerContainerList:
 		return fromDocker(engine, func() (any, error) { return engine.ListContainers(ctx) })
+	case PostgresPing:
+		return pingConnector(ctx, "postgres", input)
+	case RedisPing:
+		return pingConnector(ctx, "redis", input)
 	case DockerServiceRestart:
 		serviceName, _ := input["service"].(string)
 		if engine == nil {
@@ -55,6 +61,27 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 	default:
 		return failed("operação fora do catálogo")
 	}
+}
+
+// ConnectorPrefix marca as operações cujo resultado não vai para o disco.
+const ConnectorPrefix = "connector."
+
+// IsConnector diz se o resultado deve ficar fora do disco (ledger).
+func IsConnector(name string) bool {
+	return strings.HasPrefix(name, ConnectorPrefix)
+}
+
+// pingConnector conecta no alvo da operação. O erro sai sem alvo nem segredo.
+func pingConnector(ctx context.Context, kind string, input map[string]any) Outcome {
+	target, err := connectors.ParseTarget(input, kind)
+	if err != nil {
+		return failed(err.Error())
+	}
+	result, err := connectors.Ping(ctx, target)
+	if err != nil {
+		return failed(connectors.Scrub(err, target))
+	}
+	return Outcome{Status: "completed", Result: result}
 }
 
 func metrics(snapshot host.Snapshot) map[string]any {

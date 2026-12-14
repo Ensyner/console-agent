@@ -2,6 +2,7 @@ package operations
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -86,5 +87,30 @@ func TestOverdue(t *testing.T) {
 	}
 	if outcome := Expired(); outcome.Status != "failed" || outcome.Error != ExpiredMessage {
 		t.Fatalf("desfecho: %+v", outcome)
+	}
+}
+
+func TestVolatileEntryKeepsResultOffDisk(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	ledger, err := LoadLedger(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger.RecordVolatile("op-1", Outcome{Status: "completed", Result: map[string]any{"linha": "dado-do-cliente"}}, now)
+	if err := ledger.Save(now); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(LedgerPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "dado-do-cliente") {
+		t.Fatal("resultado de conector não pode ir para o disco")
+	}
+	reloaded, _ := LoadLedger(dir)
+	entry, ok := reloaded.Get("op-1")
+	if !ok || !entry.Volatile || entry.Outcome.Status != "completed" {
+		t.Fatalf("entrada: %+v", entry)
 	}
 }

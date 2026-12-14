@@ -19,8 +19,11 @@ const ledgerMaxEntries = 500
 
 // Entry é o desfecho de uma operação já executada nesta máquina.
 type Entry struct {
-	Outcome    Outcome   `json:"outcome"`
-	Reported   bool      `json:"reported"`
+	Outcome  Outcome `json:"outcome"`
+	Reported bool    `json:"reported"`
+	// Volatile: o resultado não foi gravado (conector); só existe na memória
+	// do processo que executou.
+	Volatile   bool      `json:"volatile,omitempty"`
 	ExecutedAt time.Time `json:"executedAt"`
 }
 
@@ -69,6 +72,12 @@ func (l *Ledger) Get(id string) (Entry, bool) {
 
 func (l *Ledger) Record(id string, outcome Outcome, now time.Time) {
 	l.Entries[id] = Entry{Outcome: outcome, ExecutedAt: now.UTC()}
+}
+
+// RecordVolatile grava só status e erro; o resultado fica com quem chamou.
+func (l *Ledger) RecordVolatile(id string, outcome Outcome, now time.Time) {
+	outcome.Result = nil
+	l.Entries[id] = Entry{Outcome: outcome, ExecutedAt: now.UTC(), Volatile: true}
 }
 
 func (l *Ledger) MarkReported(id string) {
