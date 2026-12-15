@@ -105,6 +105,8 @@ func Ping(ctx context.Context, t Target) (PingResult, error) {
 		return PingPostgres(ctx, t)
 	case "redis":
 		return PingRedis(ctx, t)
+	case "mysql":
+		return PingMySQL(ctx, t)
 	default:
 		return PingResult{}, fmt.Errorf("tipo de conexão sem adaptador")
 	}

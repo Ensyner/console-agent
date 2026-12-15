@@ -8,6 +8,9 @@ const (
 	PostgresPing         = "connector.postgres.ping"
 	PostgresSchema       = "connector.postgres.schema"
 	PostgresQuery        = "connector.postgres.query"
+	MySQLPing            = "connector.mysql.ping"
+	MySQLSchema          = "connector.mysql.schema"
+	MySQLQuery           = "connector.mysql.query"
 	RedisPing            = "connector.redis.ping"
 	RedisScan            = "connector.redis.scan"
 	RedisGet             = "connector.redis.get"
@@ -25,6 +28,9 @@ var catalog = map[string]struct{}{
 	PostgresPing:         {},
 	PostgresSchema:       {},
 	PostgresQuery:        {},
+	MySQLPing:            {},
+	MySQLSchema:          {},
+	MySQLQuery:           {},
 	RedisPing:            {},
 	RedisScan:            {},
 	RedisGet:             {},

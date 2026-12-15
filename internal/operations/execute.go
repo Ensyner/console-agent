@@ -49,10 +49,16 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return pingConnector(ctx, "postgres", input)
 	case RedisPing:
 		return pingConnector(ctx, "redis", input)
+	case MySQLPing:
+		return pingConnector(ctx, "mysql", input)
 	case PostgresSchema:
-		return postgresSchema(ctx, input)
+		return sqlSchema(ctx, "postgres", input, connectors.SchemaPostgres)
+	case MySQLSchema:
+		return sqlSchema(ctx, "mysql", input, connectors.SchemaMySQL)
 	case PostgresQuery:
-		return postgresQuery(ctx, input)
+		return sqlQuery(ctx, "postgres", input, connectors.QueryPostgres)
+	case MySQLQuery:
+		return sqlQuery(ctx, "mysql", input, connectors.QueryMySQL)
 	case RedisScan, RedisGet, RedisInfo, RedisSet, RedisExpire, RedisDel:
 		return redisOperation(ctx, name, input)
 	case DockerServiceRestart:
@@ -90,22 +96,24 @@ func pingConnector(ctx context.Context, kind string, input map[string]any) Outco
 	return Outcome{Status: "completed", Result: result}
 }
 
-// postgresSchema lê a árvore do banco numa transação só leitura.
-func postgresSchema(ctx context.Context, input map[string]any) Outcome {
-	target, err := connectors.ParseTarget(input, "postgres")
+// sqlSchema lê a árvore do banco numa transação só leitura.
+func sqlSchema(ctx context.Context, kind string, input map[string]any,
+	read func(context.Context, connectors.Target) (connectors.SchemaResult, error)) Outcome {
+	target, err := connectors.ParseTarget(input, kind)
 	if err != nil {
 		return failed(err.Error())
 	}
-	result, err := connectors.SchemaPostgres(ctx, target)
+	result, err := read(ctx, target)
 	if err != nil {
 		return failed(connectors.Scrub(err, target))
 	}
 	return Outcome{Status: "completed", Result: result}
 }
 
-// postgresQuery roda uma instrução de leitura (plano 10).
-func postgresQuery(ctx context.Context, input map[string]any) Outcome {
-	target, err := connectors.ParseTarget(input, "postgres")
+// sqlQuery roda uma instrução de leitura (planos 10 e 12).
+func sqlQuery(ctx context.Context, kind string, input map[string]any,
+	run func(context.Context, connectors.Target, connectors.QueryRequest) (connectors.QueryResult, error)) Outcome {
+	target, err := connectors.ParseTarget(input, kind)
 	if err != nil {
 		return failed(err.Error())
 	}
@@ -113,7 +121,7 @@ func postgresQuery(ctx context.Context, input map[string]any) Outcome {
 	if err != nil {
 		return failed(err.Error())
 	}
-	result, err := connectors.QueryPostgres(ctx, target, request)
+	result, err := run(ctx, target, request)
 	if err != nil {
 		return failed(connectors.Scrub(err, target))
 	}
