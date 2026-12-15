@@ -202,3 +202,68 @@ func TestConnectorSecretNeverReachesDiskOrReport(t *testing.T) {
 		}
 	}
 }
+
+// blockingDocker segura a listagem até o contexto ser cancelado.
+type blockingDocker struct{ started chan struct{} }
+
+func (d *blockingDocker) ListServices(ctx context.Context) (any, error) {
+	close(d.started)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+func (d *blockingDocker) ListContainers(context.Context) (any, error)  { return nil, nil }
+func (d *blockingDocker) RestartService(context.Context, string) error { return nil }
+
+func TestCancelCutsRunningOperation(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	fake := &fakePlane{reports: map[string][]plane.Report{}}
+	server := fake.server(t)
+	defer server.Close()
+	runner, _ := newTestRunner(t, server.URL, &countingDocker{}, now)
+	engine := &blockingDocker{started: make(chan struct{})}
+	runner.engine = engine
+	op := plane.PendingOperation{ID: "op-1", Name: "docker.service.list", DeadlineAt: now.Add(time.Minute)}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- runner.runOperations(context.Background(), "cred", []plane.PendingOperation{op}, host.Snapshot{})
+	}()
+	<-engine.started
+	// A mesma operação entregue de novo enquanto roda não executa duas vezes.
+	if err := runner.runOperations(context.Background(), "cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	runner.state.cancels.cancel([]string{"op-1"})
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("operação não foi cortada")
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	reports := fake.reports["op-1"]
+	if len(reports) != 1 || reports[0].Status != "failed" || reports[0].Error != CancelledMessage {
+		t.Fatalf("relatório: %+v", reports)
+	}
+}
+
+func TestCancelBeforeStartSkipsWork(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	fake := &fakePlane{reports: map[string][]plane.Report{}}
+	server := fake.server(t)
+	defer server.Close()
+	engine := &blockingDocker{started: make(chan struct{})}
+	runner, _ := newTestRunner(t, server.URL, &countingDocker{}, now)
+	runner.engine = engine
+	runner.state.cancels.cancel([]string{"op-2"})
+	op := plane.PendingOperation{ID: "op-2", Name: "docker.service.list", DeadlineAt: now.Add(time.Minute)}
+	if err := runner.runOperations(context.Background(), "cred", []plane.PendingOperation{op}, host.Snapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	if reports := fake.reports["op-2"]; len(reports) != 1 || reports[0].Error != CancelledMessage {
+		t.Fatalf("relatório: %+v", reports)
+	}
+}

@@ -72,7 +72,15 @@ func (c *Client) Enroll(ctx context.Context, token string) (Enrolled, error) {
 	return enrolled, nil
 }
 
-func (c *Client) Heartbeat(ctx context.Context, credential, version string, uptimeSec int, snapshot host.Snapshot) ([]PendingOperation, error) {
+// Delivery é a resposta do heartbeat e do canal rápido: operações novas e
+// IDs de operações já entregues que devem ser cortadas. API antiga não manda
+// `cancel`.
+type Delivery struct {
+	Operations []PendingOperation `json:"operations"`
+	Cancel     []string           `json:"cancel"`
+}
+
+func (c *Client) Heartbeat(ctx context.Context, credential, version string, uptimeSec int, snapshot host.Snapshot) (Delivery, error) {
 	body := map[string]any{
 		"version":         version,
 		"uptimeSec":       uptimeSec,
@@ -87,25 +95,21 @@ func (c *Client) Heartbeat(ctx context.Context, credential, version string, upti
 	if snapshot.DiskKnown {
 		body["diskUsedRatio"] = snapshot.DiskUsedRatio
 	}
-	var response struct {
-		Operations []PendingOperation `json:"operations"`
-	}
+	var response Delivery
 	if err := c.call(ctx, http.MethodPost, "/agent-heartbeat", credential, body, &response); err != nil {
-		return nil, err
+		return Delivery{}, err
 	}
-	return response.Operations, nil
+	return response, nil
 }
 
 // Wait é o canal rápido (ADR-006): a API segura o pedido até haver operação
 // para este servidor ou até o prazo dela, e responde no formato do heartbeat.
-func (c *Client) Wait(ctx context.Context, credential string) ([]PendingOperation, error) {
-	var response struct {
-		Operations []PendingOperation `json:"operations"`
-	}
+func (c *Client) Wait(ctx context.Context, credential string) (Delivery, error) {
+	var response Delivery
 	if err := c.do(ctx, c.waitHTTP, http.MethodPost, "/agent-operations/wait", credential, map[string]any{}, &response); err != nil {
-		return nil, err
+		return Delivery{}, err
 	}
-	return response.Operations, nil
+	return response, nil
 }
 
 func (c *Client) Report(ctx context.Context, credential, operationID string, report Report) error {

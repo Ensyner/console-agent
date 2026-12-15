@@ -167,3 +167,43 @@ func TestSchemaPostgres(t *testing.T) {
 	}
 	t.Fatal("connector_probe não apareceu")
 }
+
+func TestQueryPostgresCancelSendsCancelRequest(t *testing.T) {
+	target := pgTarget(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	started := time.Now()
+	go func() {
+		time.Sleep(time.Second)
+		cancel()
+	}()
+	_, err := QueryPostgres(ctx, target, QueryRequest{SQL: "SELECT pg_sleep(30)", Limit: 1})
+	elapsed := time.Since(started)
+	if err == nil {
+		t.Fatal("consulta cancelada terminou sem erro")
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("cancelamento demorou %s", elapsed)
+	}
+	// O servidor parou a instrução: nada de pg_sleep ainda rodando.
+	conn, err := connectPostgres(context.Background(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		var running int
+		if err := conn.QueryRow(context.Background(),
+			"SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(30)%' AND state = 'active' AND pid <> pg_backend_pid()").Scan(&running); err != nil {
+			t.Fatal(err)
+		}
+		if running == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pg_sleep segue rodando no servidor (%d)", running)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Logf("cancelada em %s", elapsed)
+}

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -54,6 +56,12 @@ func connectPostgres(ctx context.Context, t Target) (*pgx.Conn, error) {
 		config.TLSConfig = nil
 	}
 	config.Fallbacks = nil
+	// Contexto cancelado (consulta cancelada ou prazo) manda o CancelRequest
+	// ao Postgres na hora, em vez de só derrubar o socket: o servidor para a
+	// instrução em vez de rodar até o statement_timeout.
+	config.BuildContextWatcherHandler = func(pgConn *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.CancelRequestContextWatcherHandler{Conn: pgConn, DeadlineDelay: 2 * time.Second}
+	}
 	return pgx.ConnectConfig(ctx, config)
 }
 

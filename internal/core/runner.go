@@ -38,10 +38,11 @@ type Runner struct {
 type sharedState struct {
 	mu       sync.Mutex
 	volatile map[string]any
+	cancels  *cancelRegistry
 }
 
 func newSharedState() *sharedState {
-	return &sharedState{volatile: map[string]any{}}
+	return &sharedState{volatile: map[string]any{}, cancels: newCancelRegistry()}
 }
 
 // ResultLostMessage é o desfecho de um resultado de conector que se perdeu
@@ -134,7 +135,7 @@ func (r Runner) beat(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	pending, err := r.plane.Heartbeat(
+	delivery, err := r.plane.Heartbeat(
 		ctx,
 		loaded.Credential,
 		Version,
@@ -148,43 +149,93 @@ func (r Runner) beat(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return r.runOperations(ctx, loaded.Credential, pending, snapshot)
+	r.state.cancels.cancel(delivery.Cancel)
+	return r.runOperations(ctx, loaded.Credential, delivery.Operations, snapshot)
 }
 
 // runOperations executa cada pedido uma única vez. O desfecho é gravado no
 // ledger antes do envio, para que um resultado que não chegou à API seja
-// reenviado no próximo heartbeat sem executar de novo.
+// reenviado no próximo heartbeat sem executar de novo. A execução roda fora
+// da trava do ledger: o canal rápido segue recebendo pedidos de cancelamento
+// enquanto uma consulta longa roda.
 func (r Runner) runOperations(ctx context.Context, credential string, pending []plane.PendingOperation, snapshot host.Snapshot) error {
 	if r.state == nil {
 		r.state = newSharedState()
 	}
+	todo, err := r.reserve(pending)
+	if err != nil {
+		return err
+	}
+	for index, operation := range todo {
+		outcome := r.execute(operation, snapshot)
+		if err := r.record(operation, outcome); err != nil {
+			for _, rest := range todo[index+1:] {
+				r.state.cancels.release(rest.ID)
+			}
+			return err
+		}
+	}
+	return r.report(ctx, credential)
+}
+
+// reserve tira os já executados (ledger) e os que já estão rodando.
+func (r Runner) reserve(pending []plane.PendingOperation) ([]plane.PendingOperation, error) {
+	r.state.mu.Lock()
+	defer r.state.mu.Unlock()
+	ledger, err := operations.LoadLedger(r.config.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	todo := make([]plane.PendingOperation, 0, len(pending))
+	for _, operation := range pending {
+		if _, done := ledger.Get(operation.ID); done || !r.state.cancels.claim(operation.ID) {
+			r.logger.Printf("operação %s já executada; não repete", operation.ID)
+			continue
+		}
+		todo = append(todo, operation)
+	}
+	return todo, nil
+}
+
+// execute roda a operação com um contexto que o pedido de cancelamento corta.
+func (r Runner) execute(operation plane.PendingOperation, snapshot host.Snapshot) operations.Outcome {
+	if operations.Overdue(operation.DeadlineAt, r.clock()) {
+		r.logger.Printf("operação %s chegou vencida; não executa", operation.ID)
+		r.state.cancels.release(operation.ID)
+		return operations.Expired()
+	}
+	ctx, finish := r.state.cancels.run(operation.ID)
+	outcome := operations.Execute(ctx, operation.Name, operation.Input, snapshot, r.engine)
+	if finish() && outcome.Status != "completed" {
+		r.logger.Printf("operação %s cancelada", operation.ID)
+		outcome = operations.Outcome{Status: "failed", Error: CancelledMessage}
+	}
+	return outcome
+}
+
+func (r Runner) record(operation plane.PendingOperation, outcome operations.Outcome) error {
 	r.state.mu.Lock()
 	defer r.state.mu.Unlock()
 	ledger, err := operations.LoadLedger(r.config.DataDir)
 	if err != nil {
 		return err
 	}
-	for _, operation := range pending {
-		if _, done := ledger.Get(operation.ID); done {
-			r.logger.Printf("operação %s já executada; não repete", operation.ID)
-			continue
-		}
-		var outcome operations.Outcome
-		if operations.Overdue(operation.DeadlineAt, r.clock()) {
-			r.logger.Printf("operação %s chegou vencida; não executa", operation.ID)
-			outcome = operations.Expired()
-		} else {
-			outcome = operations.Execute(context.Background(), operation.Name, operation.Input, snapshot, r.engine)
-		}
-		if operations.IsConnector(operation.Name) {
-			r.state.volatile[operation.ID] = outcome.Result
-			ledger.RecordVolatile(operation.ID, outcome, r.clock())
-		} else {
-			ledger.Record(operation.ID, outcome, r.clock())
-		}
-		if err := ledger.Save(r.clock()); err != nil {
-			return err
-		}
+	if operations.IsConnector(operation.Name) {
+		r.state.volatile[operation.ID] = outcome.Result
+		ledger.RecordVolatile(operation.ID, outcome, r.clock())
+	} else {
+		ledger.Record(operation.ID, outcome, r.clock())
+	}
+	return ledger.Save(r.clock())
+}
+
+// report envia os desfechos ainda não entregues, do mais antigo ao mais novo.
+func (r Runner) report(ctx context.Context, credential string) error {
+	r.state.mu.Lock()
+	defer r.state.mu.Unlock()
+	ledger, err := operations.LoadLedger(r.config.DataDir)
+	if err != nil {
+		return err
 	}
 	for _, id := range ledger.Unreported() {
 		entry, _ := ledger.Get(id)
@@ -279,7 +330,7 @@ func (r Runner) waitOnce(ctx context.Context) time.Duration {
 	if err != nil {
 		return waitRetryDelay
 	}
-	pending, err := r.plane.Wait(ctx, loaded.Credential)
+	delivery, err := r.plane.Wait(ctx, loaded.Credential)
 	var status *plane.StatusError
 	if errors.As(err, &status) && (status.Code == 404 || status.Code == 405) {
 		return waitUnsupportedDelay
@@ -287,14 +338,18 @@ func (r Runner) waitOnce(ctx context.Context) time.Duration {
 	if err != nil {
 		return waitRetryDelay
 	}
-	if len(pending) == 0 {
+	r.state.cancels.cancel(delivery.Cancel)
+	if len(delivery.Operations) == 0 {
 		return 0
 	}
+	// Roda em paralelo e volta logo para o long-poll: é por ele que chega o
+	// pedido de cancelamento de uma consulta longa.
 	snapshot := r.collect(r.config.DataDir)
-	if err := r.runOperations(ctx, loaded.Credential, pending, snapshot); err != nil {
-		r.logger.Printf("canal rápido: %v", err)
-		return waitRetryDelay
-	}
+	go func() {
+		if err := r.runOperations(ctx, loaded.Credential, delivery.Operations, snapshot); err != nil {
+			r.logger.Printf("canal rápido: %v", err)
+		}
+	}()
 	return 0
 }
 

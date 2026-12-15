@@ -26,7 +26,7 @@ func TestEnrollAndHeartbeat(t *testing.T) {
 		case "/agent-heartbeat":
 			seenAuth = r.Header.Get("Authorization")
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"operations":[{"id":"op-1","name":"host.metrics.read","input":{},"deadlineAt":"2026-12-11T12:05:00.000Z"}]}`))
+			_, _ = w.Write([]byte(`{"operations":[{"id":"op-1","name":"host.metrics.read","input":{},"deadlineAt":"2026-12-11T12:05:00.000Z"}],"cancel":["op-0"]}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -41,7 +41,7 @@ func TestEnrollAndHeartbeat(t *testing.T) {
 	if enrolled.Credential != "cred-1" {
 		t.Fatalf("credential: %s", enrolled.Credential)
 	}
-	ops, err := client.Heartbeat(context.Background(), enrolled.Credential, "dev", 3, host.Snapshot{
+	delivery, err := client.Heartbeat(context.Background(), enrolled.Credential, "dev", 3, host.Snapshot{
 		CPUCount:    2,
 		CollectedAt: time.Now().UTC(),
 	})
@@ -50,6 +50,10 @@ func TestEnrollAndHeartbeat(t *testing.T) {
 	}
 	if seenAuth != "Bearer cred-1" {
 		t.Fatalf("auth: %s", seenAuth)
+	}
+	ops := delivery.Operations
+	if len(delivery.Cancel) != 1 || delivery.Cancel[0] != "op-0" {
+		t.Fatalf("cancelamentos: %+v", delivery.Cancel)
 	}
 	if len(ops) != 1 || ops[0].Name != "host.metrics.read" {
 		t.Fatalf("operações: %+v", ops)
