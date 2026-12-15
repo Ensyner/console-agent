@@ -148,24 +148,63 @@ func TestQueryPostgresTimesOut(t *testing.T) {
 func TestSchemaPostgres(t *testing.T) {
 	target := pgTarget(t)
 	setupTable(t, target)
-	result, err := SchemaPostgres(context.Background(), target)
+	ctx := context.Background()
+	conn, err := connectPostgres(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"DROP TABLE IF EXISTS connector_probe_child",
+		`CREATE TABLE connector_probe_child (tenant int, id int, probe_id int REFERENCES connector_probe(id),
+		   PRIMARY KEY (tenant, id))`,
+	} {
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conn.Close(ctx)
+	t.Cleanup(func() {
+		cleanup, err := connectPostgres(context.Background(), target)
+		if err == nil {
+			_, _ = cleanup.Exec(context.Background(), "DROP TABLE IF EXISTS connector_probe_child")
+			cleanup.Close(context.Background())
+		}
+	})
+	result, err := SchemaPostgres(ctx, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.Database != target.Database || len(result.Databases) == 0 {
 		t.Fatalf("banco errado: %+v", result.Database)
 	}
+	found := map[string]Table{}
 	for _, schema := range result.Schemas {
 		for _, table := range schema.Tables {
-			if table.Name == "connector_probe" {
-				if table.Kind != "table" || len(table.Columns) != 2 || table.Columns[1].Type != "text" {
-					t.Fatalf("tabela errada: %+v", table)
-				}
-				return
-			}
+			found[table.Name] = table
 		}
 	}
-	t.Fatal("connector_probe não apareceu")
+	probe, ok := found["connector_probe"]
+	if !ok {
+		t.Fatal("connector_probe não apareceu")
+	}
+	if probe.Kind != "table" || len(probe.Columns) != 2 || probe.Columns[1].Type != "text" {
+		t.Fatalf("tabela errada: %+v", probe)
+	}
+	if strings.Join(probe.PrimaryKey, ",") != "id" || len(probe.ForeignKeys) != 0 {
+		t.Fatalf("chaves erradas: %+v %+v", probe.PrimaryKey, probe.ForeignKeys)
+	}
+	child := found["connector_probe_child"]
+	if strings.Join(child.PrimaryKey, ",") != "tenant,id" {
+		t.Fatalf("PK composta na ordem errada: %v", child.PrimaryKey)
+	}
+	if len(child.ForeignKeys) != 1 {
+		t.Fatalf("FK: %+v", child.ForeignKeys)
+	}
+	fk := child.ForeignKeys[0]
+	if fk.RefTable != "connector_probe" || fk.RefSchema != "public" ||
+		strings.Join(fk.Columns, ",") != "probe_id" || strings.Join(fk.RefColumns, ",") != "id" {
+		t.Fatalf("FK errada: %+v", fk)
+	}
 }
 
 func TestQueryPostgresCancelSendsCancelRequest(t *testing.T) {

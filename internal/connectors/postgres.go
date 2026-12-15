@@ -180,13 +180,28 @@ func typeName(conn *pgx.Conn, oid uint32) string {
 	return fmt.Sprintf("oid %d", oid)
 }
 
-// Table é uma tabela, visão ou visão materializada com as colunas.
+// Table é uma tabela, visão ou visão materializada com as colunas, a chave
+// primária e as chaves estrangeiras.
 type Table struct {
-	Name          string   `json:"name"`
-	Kind          string   `json:"kind"`
-	EstimatedRows int64    `json:"estimatedRows"`
-	Columns       []Column `json:"columns"`
+	Name          string       `json:"name"`
+	Kind          string       `json:"kind"`
+	EstimatedRows int64        `json:"estimatedRows"`
+	Columns       []Column     `json:"columns"`
+	PrimaryKey    []string     `json:"primaryKey"`
+	ForeignKeys   []ForeignKey `json:"foreignKeys"`
 }
+
+// ForeignKey liga colunas desta tabela a colunas de outra.
+type ForeignKey struct {
+	Name       string   `json:"name"`
+	Columns    []string `json:"columns"`
+	RefSchema  string   `json:"refSchema"`
+	RefTable   string   `json:"refTable"`
+	RefColumns []string `json:"refColumns"`
+}
+
+// Teto de restrições lidas (PK e FK) no schema.
+const MaxSchemaConstraints = 20000
 
 // Schema agrupa as tabelas visíveis ao usuário da conexão.
 type Schema struct {
@@ -216,6 +231,26 @@ SELECT n.nspname, c.relname, c.relkind::text, c.reltuples::bigint,
    AND has_schema_privilege(n.oid, 'USAGE')
  GROUP BY n.nspname, c.relname, c.relkind, c.reltuples
  ORDER BY n.nspname, c.relname
+ LIMIT $1`
+
+// keysSQL lê PK e FK com as colunas na ordem da restrição.
+const keysSQL = `
+SELECT n.nspname, c.relname, con.contype::text, con.conname::text,
+       array(SELECT a.attname::text FROM unnest(con.conkey) WITH ORDINALITY k(attnum, ord)
+               JOIN pg_catalog.pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum ORDER BY k.ord),
+       coalesce(rn.nspname, ''), coalesce(rc.relname, ''),
+       array(SELECT a.attname::text FROM unnest(coalesce(con.confkey, '{}')) WITH ORDINALITY k(attnum, ord)
+               JOIN pg_catalog.pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum ORDER BY k.ord)
+  FROM pg_catalog.pg_constraint con
+  JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  LEFT JOIN pg_catalog.pg_class rc ON rc.oid = con.confrelid
+  LEFT JOIN pg_catalog.pg_namespace rn ON rn.oid = rc.relnamespace
+ WHERE con.contype IN ('p', 'f')
+   AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+   AND n.nspname NOT LIKE 'pg\_toast%' AND n.nspname NOT LIKE 'pg\_temp%'
+   AND has_schema_privilege(n.oid, 'USAGE')
+ ORDER BY n.nspname, c.relname, con.conname
  LIMIT $1`
 
 var relationKinds = map[string]string{"r": "table", "p": "table", "v": "view", "m": "materialized", "f": "foreign"}
@@ -263,7 +298,8 @@ func SchemaPostgres(ctx context.Context, t Target) (SchemaResult, error) {
 			out.Truncated = true
 			break
 		}
-		table := Table{Name: name, Kind: relationKinds[kind], EstimatedRows: estimated, Columns: make([]Column, 0, len(names))}
+		table := Table{Name: name, Kind: relationKinds[kind], EstimatedRows: estimated, Columns: make([]Column, 0, len(names)),
+			PrimaryKey: []string{}, ForeignKeys: []ForeignKey{}}
 		for index, column := range names {
 			columnType := ""
 			if index < len(types) {
@@ -280,8 +316,47 @@ func SchemaPostgres(ctx context.Context, t Target) (SchemaResult, error) {
 	if err := rows.Err(); err != nil {
 		return SchemaResult{}, err
 	}
+	rows.Close()
+	if err := attachKeys(ctx, tx, &out); err != nil {
+		return SchemaResult{}, err
+	}
 	out.DurationMs = time.Since(started).Milliseconds()
 	return out, nil
+}
+
+// attachKeys pendura PK e FK nas tabelas já lidas.
+func attachKeys(ctx context.Context, tx pgx.Tx, out *SchemaResult) error {
+	index := map[[2]string]*Table{}
+	for s := range out.Schemas {
+		for t := range out.Schemas[s].Tables {
+			table := &out.Schemas[s].Tables[t]
+			index[[2]string{out.Schemas[s].Name, table.Name}] = table
+		}
+	}
+	rows, err := tx.Query(ctx, keysSQL, MaxSchemaConstraints)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var schema, name, kind, constraint, refSchema, refTable string
+		var columns, refColumns []string
+		if err := rows.Scan(&schema, &name, &kind, &constraint, &columns, &refSchema, &refTable, &refColumns); err != nil {
+			return err
+		}
+		table, ok := index[[2]string{schema, name}]
+		if !ok {
+			continue
+		}
+		if kind == "p" {
+			table.PrimaryKey = columns
+			continue
+		}
+		table.ForeignKeys = append(table.ForeignKeys, ForeignKey{
+			Name: constraint, Columns: columns, RefSchema: refSchema, RefTable: refTable, RefColumns: refColumns,
+		})
+	}
+	return rows.Err()
 }
 
 func collectStrings(ctx context.Context, tx pgx.Tx, sql string, limit int) ([]string, error) {
