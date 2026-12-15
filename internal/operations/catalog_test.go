@@ -6,7 +6,7 @@ func TestCatalogIsClosed(t *testing.T) {
 	if !Known(HostMetricsRead) || !Known(DockerServiceList) || !Known(DockerContainerList) || !Known(DockerServiceRestart) || !Known(PostgresSchema) || !Known(PostgresQuery) {
 		t.Fatal("operação do catálogo não foi reconhecida")
 	}
-	for _, name := range []string{MySQLPing, MySQLSchema, MySQLQuery} {
+	for _, name := range []string{MySQLPing, MySQLSchema, MySQLQuery, MySQLExecute, PostgresExecute} {
 		if !Known(name) {
 			t.Fatalf("operação MySQL do catálogo não reconhecida: %q", name)
 		}
@@ -22,8 +22,9 @@ func TestCatalogIsClosed(t *testing.T) {
 		"connector.redis.keys", "connector.redis.flushall", "connector.redis.flushdb",
 		"connector.redis.eval", "connector.redis.config", "connector.redis.script",
 		"connector.redis.command", "connector.redis.exec",
-		// Plano 12: o MySQL só lê.
-		"connector.mysql.exec", "connector.mysql.write",
+		// Escrita SQL só pela edição de células: nada de SQL livre de escrita.
+		"connector.mysql.exec", "connector.mysql.write", "connector.postgres.exec",
+		"connector.postgres.write", "connector.postgres.sql",
 	} {
 		if Known(name) {
 			t.Fatalf("operação fora do catálogo aceita: %q", name)

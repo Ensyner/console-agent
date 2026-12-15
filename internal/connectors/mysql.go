@@ -44,25 +44,7 @@ func mysqlConfig(t Target) *mysql.Config {
 }
 
 func openMySQL(ctx context.Context, t Target) (*mysqlSession, error) {
-	config := mysqlConfig(t)
-	connector, err := mysql.NewConnector(config)
-	if err != nil {
-		return nil, err
-	}
-	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(1)
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	session := &mysqlSession{config: config, db: db, conn: conn}
-	if err := conn.QueryRowContext(ctx, "SELECT CONNECTION_ID(), VERSION()").Scan(&session.id, &session.version); err != nil {
-		session.close()
-		return nil, err
-	}
-	session.mariaDB = strings.Contains(strings.ToLower(session.version), "mariadb")
-	return session, nil
+	return openMySQLWith(ctx, mysqlConfig(t))
 }
 
 func (s *mysqlSession) close() {

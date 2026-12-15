@@ -59,6 +59,10 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return sqlQuery(ctx, "postgres", input, connectors.QueryPostgres)
 	case MySQLQuery:
 		return sqlQuery(ctx, "mysql", input, connectors.QueryMySQL)
+	case PostgresExecute:
+		return sqlEdit(ctx, "postgres", input, connectors.EditPostgres)
+	case MySQLExecute:
+		return sqlEdit(ctx, "mysql", input, connectors.EditMySQL)
 	case RedisScan, RedisGet, RedisInfo, RedisSet, RedisExpire, RedisDel:
 		return redisOperation(ctx, name, input)
 	case DockerServiceRestart:
@@ -118,6 +122,25 @@ func sqlQuery(ctx context.Context, kind string, input map[string]any,
 		return failed(err.Error())
 	}
 	request, err := connectors.ParseQuery(input)
+	if err != nil {
+		return failed(err.Error())
+	}
+	result, err := run(ctx, target, request)
+	if err != nil {
+		return failed(connectors.Scrub(err, target))
+	}
+	return Outcome{Status: "completed", Result: result}
+}
+
+// sqlEdit aplica edições de células: UPDATEs parametrizados por chave
+// primária, numa transação só. A API já checou permissão e escrita ligada.
+func sqlEdit(ctx context.Context, kind string, input map[string]any,
+	run func(context.Context, connectors.Target, connectors.EditRequest) (connectors.EditResult, error)) Outcome {
+	target, err := connectors.ParseTarget(input, kind)
+	if err != nil {
+		return failed(err.Error())
+	}
+	request, err := connectors.ParseEdits(input)
 	if err != nil {
 		return failed(err.Error())
 	}
