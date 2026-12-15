@@ -49,6 +49,10 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return pingConnector(ctx, "postgres", input)
 	case RedisPing:
 		return pingConnector(ctx, "redis", input)
+	case PostgresSchema:
+		return postgresSchema(ctx, input)
+	case PostgresQuery:
+		return postgresQuery(ctx, input)
 	case DockerServiceRestart:
 		serviceName, _ := input["service"].(string)
 		if engine == nil {
@@ -78,6 +82,36 @@ func pingConnector(ctx context.Context, kind string, input map[string]any) Outco
 		return failed(err.Error())
 	}
 	result, err := connectors.Ping(ctx, target)
+	if err != nil {
+		return failed(connectors.Scrub(err, target))
+	}
+	return Outcome{Status: "completed", Result: result}
+}
+
+// postgresSchema lê a árvore do banco numa transação só leitura.
+func postgresSchema(ctx context.Context, input map[string]any) Outcome {
+	target, err := connectors.ParseTarget(input, "postgres")
+	if err != nil {
+		return failed(err.Error())
+	}
+	result, err := connectors.SchemaPostgres(ctx, target)
+	if err != nil {
+		return failed(connectors.Scrub(err, target))
+	}
+	return Outcome{Status: "completed", Result: result}
+}
+
+// postgresQuery roda uma instrução de leitura (plano 10).
+func postgresQuery(ctx context.Context, input map[string]any) Outcome {
+	target, err := connectors.ParseTarget(input, "postgres")
+	if err != nil {
+		return failed(err.Error())
+	}
+	request, err := connectors.ParseQuery(input)
+	if err != nil {
+		return failed(err.Error())
+	}
+	result, err := connectors.QueryPostgres(ctx, target, request)
 	if err != nil {
 		return failed(connectors.Scrub(err, target))
 	}

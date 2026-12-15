@@ -21,9 +21,27 @@ type PingResult struct {
 
 // PingPostgres conecta, roda `SELECT version()` e fecha.
 func PingPostgres(ctx context.Context, t Target) (PingResult, error) {
-	config, err := pgx.ParseConfig("")
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, CommandTimeout)
+	defer cancel()
+	conn, err := connectPostgres(ctx, t)
 	if err != nil {
 		return PingResult{}, err
+	}
+	defer conn.Close(context.Background())
+	var version string
+	if err := conn.QueryRow(ctx, "SELECT version()").Scan(&version); err != nil {
+		return PingResult{}, err
+	}
+	return PingResult{Version: shortVersion(version), LatencyMs: time.Since(started).Milliseconds()}, nil
+}
+
+// connectPostgres abre uma conexão só com o alvo fixo: sem fallback, sem
+// variáveis de ambiente PG*, com prazo de conexão curto.
+func connectPostgres(ctx context.Context, t Target) (*pgx.Conn, error) {
+	config, err := pgx.ParseConfig("")
+	if err != nil {
+		return nil, err
 	}
 	config.Host = t.Host
 	config.Port = uint16(t.Port)
@@ -38,20 +56,7 @@ func PingPostgres(ctx context.Context, t Target) (PingResult, error) {
 		config.TLSConfig = nil
 	}
 	config.Fallbacks = nil
-
-	started := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, CommandTimeout)
-	defer cancel()
-	conn, err := pgx.ConnectConfig(ctx, config)
-	if err != nil {
-		return PingResult{}, err
-	}
-	defer conn.Close(context.Background())
-	var version string
-	if err := conn.QueryRow(ctx, "SELECT version()").Scan(&version); err != nil {
-		return PingResult{}, err
-	}
-	return PingResult{Version: shortVersion(version), LatencyMs: time.Since(started).Milliseconds()}, nil
+	return pgx.ConnectConfig(ctx, config)
 }
 
 // PingRedis faz PING e lê a versão em INFO server.
