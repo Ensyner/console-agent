@@ -9,6 +9,12 @@ const (
 	PostgresSchema       = "connector.postgres.schema"
 	PostgresQuery        = "connector.postgres.query"
 	RedisPing            = "connector.redis.ping"
+	RedisScan            = "connector.redis.scan"
+	RedisGet             = "connector.redis.get"
+	RedisInfo            = "connector.redis.info"
+	RedisSet             = "connector.redis.set"
+	RedisExpire          = "connector.redis.expire"
+	RedisDel             = "connector.redis.del"
 )
 
 var catalog = map[string]struct{}{
@@ -20,6 +26,12 @@ var catalog = map[string]struct{}{
 	PostgresSchema:       {},
 	PostgresQuery:        {},
 	RedisPing:            {},
+	RedisScan:            {},
+	RedisGet:             {},
+	RedisInfo:            {},
+	RedisSet:             {},
+	RedisExpire:          {},
+	RedisDel:             {},
 }
 
 func Known(name string) bool {

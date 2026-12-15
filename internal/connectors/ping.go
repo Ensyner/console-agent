@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"net"
-	"strconv"
 	"strings"
 	"time"
 
@@ -61,47 +59,17 @@ func connectPostgres(ctx context.Context, t Target) (*pgx.Conn, error) {
 
 // PingRedis faz PING e lê a versão em INFO server.
 func PingRedis(ctx context.Context, t Target) (PingResult, error) {
-	db := 0
-	if t.Database != "" {
-		parsed, err := strconv.Atoi(t.Database)
-		if err != nil || parsed < 0 || parsed > 15 {
-			return PingResult{}, ErrBadTarget
+	return withRedis(ctx, t, func(ctx context.Context, client *redis.Client) (PingResult, error) {
+		started := time.Now()
+		if err := client.Ping(ctx).Err(); err != nil {
+			return PingResult{}, err
 		}
-		db = parsed
-	}
-	options := &redis.Options{
-		Addr:         t.Address(),
-		Username:     t.Username,
-		Password:     t.Secret,
-		DB:           db,
-		DialTimeout:  ConnectTimeout,
-		ReadTimeout:  CommandTimeout,
-		WriteTimeout: CommandTimeout,
-		MaxRetries:   -1,
-		PoolSize:     1,
-		Dialer: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			dialer := &net.Dialer{Timeout: ConnectTimeout}
-			return dialer.DialContext(ctx, network, addr)
-		},
-	}
-	if t.TLS {
-		options.TLSConfig = &tls.Config{ServerName: t.Host, MinVersion: tls.VersionTLS12}
-		options.Dialer = nil
-	}
-	client := redis.NewClient(options)
-	defer client.Close()
-
-	started := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, CommandTimeout)
-	defer cancel()
-	if err := client.Ping(ctx).Err(); err != nil {
-		return PingResult{}, err
-	}
-	info, err := client.Info(ctx, "server").Result()
-	if err != nil {
-		return PingResult{}, err
-	}
-	return PingResult{Version: "Redis " + infoField(info, "redis_version"), LatencyMs: time.Since(started).Milliseconds()}, nil
+		info, err := client.Info(ctx, "server").Result()
+		if err != nil {
+			return PingResult{}, err
+		}
+		return PingResult{Version: "Redis " + infoField(info, "redis_version"), LatencyMs: time.Since(started).Milliseconds()}, nil
+	})
 }
 
 // "PostgreSQL 16.4 (Debian ...) on x86_64..." vira "PostgreSQL 16.4".

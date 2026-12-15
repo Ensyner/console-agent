@@ -53,6 +53,8 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return postgresSchema(ctx, input)
 	case PostgresQuery:
 		return postgresQuery(ctx, input)
+	case RedisScan, RedisGet, RedisInfo, RedisSet, RedisExpire, RedisDel:
+		return redisOperation(ctx, name, input)
 	case DockerServiceRestart:
 		serviceName, _ := input["service"].(string)
 		if engine == nil {
