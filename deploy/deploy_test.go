@@ -19,7 +19,7 @@ func TestSystemdUnitRunsUnprivileged(t *testing.T) {
 		"CapabilityBoundingSet=",
 		"ProtectSystem=strict",
 		"ProtectHome=yes",
-		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
 	} {
 		if !hasLine(SystemdUnit, line) {
 			t.Errorf("unit sem %q", line)
