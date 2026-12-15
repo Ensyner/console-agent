@@ -65,3 +65,25 @@ func TestLoadRejectsNonPositiveInterval(t *testing.T) {
 		t.Fatalf("intervalo: %s", cfg.HeartbeatInterval)
 	}
 }
+
+func TestLoadOTLPIngestURL(t *testing.T) {
+	t.Setenv("CONTROL_PLANE_URL", "http://localhost:3001")
+	t.Setenv("HEARTBEAT_INTERVAL", "")
+	cases := map[string]bool{
+		"":                                   true,
+		"https://ingest-console.ensyner.com": true,
+		"http://localhost:4320":              true,
+		"http://ingest.exemplo.com":          false,
+		"ingest.exemplo.com":                 false,
+	}
+	for raw, ok := range cases {
+		t.Setenv("OTLP_INGEST_URL", raw)
+		cfg, err := Load()
+		if ok && (err != nil || cfg.OTLPIngestURL != raw) {
+			t.Errorf("%q: esperava aceitar, veio %v", raw, err)
+		}
+		if !ok && err == nil {
+			t.Errorf("%q: esperava recusar", raw)
+		}
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"console/agent/internal/enrollment"
 	"console/agent/internal/host"
 	"console/agent/internal/operations"
+	"console/agent/internal/otlp"
 	"console/agent/internal/plane"
 )
 
@@ -76,6 +77,7 @@ func (r Runner) Run(ctx context.Context) error {
 		return err
 	}
 	go r.waitLoop(ctx)
+	r.startOTLP(ctx)
 	ticker := time.NewTicker(r.config.HeartbeatInterval)
 	defer ticker.Stop()
 	for {
@@ -294,4 +296,51 @@ func (r Runner) waitOnce(ctx context.Context) time.Duration {
 		return waitRetryDelay
 	}
 	return 0
+}
+
+// startOTLP liga o receptor de traces no IP privado da VPS quando
+// OTLP_INGEST_URL está definido (plano 15). Sem IP privado ou com a porta
+// ocupada, tenta de novo a cada 30 s; nada disso derruba o agente.
+func (r Runner) startOTLP(ctx context.Context) {
+	if r.config.OTLPIngestURL == "" {
+		return
+	}
+	relay := otlp.NewRelay(r.config.OTLPIngestURL, r.credential, r.logger)
+	go func() {
+		for {
+			if err := r.serveOTLP(ctx, relay); err != nil {
+				r.logger.Printf("otlp: receptor parado: %v; tenta de novo em 30s", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(30 * time.Second):
+			}
+		}
+	}()
+}
+
+func (r Runner) serveOTLP(ctx context.Context, relay *otlp.Relay) error {
+	ifaces, err := otlp.SystemInterfaces()
+	if err != nil {
+		return err
+	}
+	addr, err := otlp.ResolveListen(r.config.OTLPListen, ifaces)
+	if err != nil {
+		return err
+	}
+	r.logger.Printf("otlp: recebendo traces em http://%s/v1/traces", addr)
+	return otlp.Serve(ctx, addr, relay)
+}
+
+// credential lê a identidade a cada lote: depois de reinstalar, vale a nova.
+func (r Runner) credential() string {
+	if !enrollment.HasIdentity(r.config.DataDir) {
+		return ""
+	}
+	loaded, err := enrollment.Load(r.config.DataDir)
+	if err != nil {
+		return ""
+	}
+	return loaded.Credential
 }

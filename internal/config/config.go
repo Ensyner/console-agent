@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"time"
 )
@@ -16,6 +17,10 @@ type Config struct {
 	EnrollmentToken   string
 	DataDir           string
 	HeartbeatInterval time.Duration
+	// OTLPIngestURL liga o receptor de traces (plano 15). Vazio: desligado.
+	OTLPIngestURL string
+	// OTLPListen: vazio ou "auto" usa o IP privado da VPS na porta 4318.
+	OTLPListen string
 }
 
 func Load() (Config, error) {
@@ -41,7 +46,18 @@ func Load() (Config, error) {
 		dataDir = defaultDataDir
 	}
 
+	ingestURL := os.Getenv("OTLP_INGEST_URL")
+	if ingestURL != "" {
+		parsed, err := url.Parse(ingestURL)
+		local := parsed != nil && parsed.Scheme == "http" && (parsed.Hostname() == "localhost" || parsed.Hostname() == "127.0.0.1")
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && !local) {
+			return Config{}, fmt.Errorf("OTLP_INGEST_URL precisa ser https://")
+		}
+	}
+
 	return Config{
+		OTLPIngestURL:     ingestURL,
+		OTLPListen:        os.Getenv("OTLP_LISTEN"),
 		ControlPlaneURL:   controlPlaneURL,
 		EnrollmentToken:   os.Getenv("ENROLLMENT_TOKEN"),
 		DataDir:           dataDir,

@@ -8,7 +8,8 @@
 # Atualizar para a última versão (mantém identidade e config):
 #   curl -fsSL .../install.sh | sudo sh
 #
-# Opções: --url URL da API, --token token de instalação, --version vX.Y.Z (padrão: última).
+# Opções: --url URL da API, --token token de instalação, --version vX.Y.Z (padrão: última),
+# --ingest URL da ingestão de traces (liga o receptor OTLP no IP privado; "off" desliga).
 set -eu
 
 REPO="Ensyner/console-agent"
@@ -23,6 +24,7 @@ SERVICE_USER=console-agent
 API_URL=""
 TOKEN=""
 VERSION="latest"
+INGEST_URL=""
 
 say() { printf 'console-agent: %s\n' "$*"; }
 fail() { printf 'console-agent: %s\n' "$*" >&2; exit 1; }
@@ -35,6 +37,8 @@ while [ $# -gt 0 ]; do
     --token=*) TOKEN=${1#*=}; shift ;;
     --version) [ $# -ge 2 ] || fail "--version sem valor"; VERSION=$2; shift 2 ;;
     --version=*) VERSION=${1#*=}; shift ;;
+    --ingest) [ $# -ge 2 ] || fail "--ingest sem valor"; INGEST_URL=$2; shift 2 ;;
+    --ingest=*) INGEST_URL=${1#*=}; shift ;;
     *) fail "opção desconhecida: $1" ;;
   esac
 done
@@ -43,6 +47,11 @@ API_URL=$(printf '%s' "$API_URL" | sed 's:/*$::')
 case "$API_URL" in
   ""|https://*|http://localhost*|http://127.0.0.1*) ;;
   *) fail "--url precisa ser https://" ;;
+esac
+INGEST_URL=$(printf '%s' "$INGEST_URL" | sed 's:/*$::')
+case "$INGEST_URL" in
+  ""|off|https://*) ;;
+  *) fail "--ingest precisa ser https:// ou off" ;;
 esac
 case "$TOKEN" in
   *[!A-Za-z0-9_-]*) fail "token com caractere inválido" ;;
@@ -106,6 +115,15 @@ if [ "$FIRST_INSTALL" = 1 ]; then
   mv "$ENV_FILE.tmp" "$ENV_FILE"
 fi
 chmod 0600 "$ENV_FILE"
+if [ -n "$INGEST_URL" ]; then
+  sed -i '/^OTLP_INGEST_URL=/d' "$ENV_FILE"
+  if [ "$INGEST_URL" != off ]; then
+    printf 'OTLP_INGEST_URL=%s\n' "$INGEST_URL" >> "$ENV_FILE"
+    say "receptor de traces ligado no IP privado, porta 4318"
+  else
+    say "receptor de traces desligado"
+  fi
+fi
 
 "$TMP/$ASSET" print-unit > "$TMP/unit"
 if getent group docker >/dev/null 2>&1; then

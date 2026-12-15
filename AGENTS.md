@@ -9,7 +9,8 @@ Go (módulo `console/agent`). Sem CGO, sem framework. Roda no host da VPS, fora 
 ## Estrutura
 
 - `cmd/agent`: processo. Só carrega config, trata sinal e chama o ciclo.
-- `internal/config`: ambiente (`CONTROL_PLANE_URL`, `ENROLLMENT_TOKEN`, `AGENT_DATA_DIR`, `HEARTBEAT_INTERVAL`).
+- `internal/config`: ambiente (`CONTROL_PLANE_URL`, `ENROLLMENT_TOKEN`, `AGENT_DATA_DIR`, `HEARTBEAT_INTERVAL`, `OTLP_INGEST_URL`, `OTLP_LISTEN`).
+- `internal/otlp`: receptor OTLP/HTTP de traces das apps da conta (plano 15). Escuta só no IP privado da VPS e repassa à ingestão com a credencial do agente.
 - `internal/enrollment`: caminho da identidade. O token de instalação não é credencial permanente e não é gravado aqui.
 - `internal/host`: leitura local de CPU, memória (`/proc/meminfo`, só Linux) e disco.
 - `internal/operations`: catálogo fechado de operações. Comando de shell arbitrário não entra.
@@ -18,7 +19,7 @@ Go (módulo `console/agent`). Sem CGO, sem framework. Roda no host da VPS, fora 
 
 ## Regras
 
-- A VPS inicia a conexão com o control plane. Este processo não abre porta de gerência.
+- A VPS inicia a conexão com o control plane. Este processo não abre porta de gerência. A única porta que ele abre é a do receptor OTLP, e só no IP privado (RFC 1918), nunca no público nem em `0.0.0.0`.
 - O navegador, a API Nest e o compose não montam o Docker socket.
 - Operação nova entra no catálogo com nome estável (`recurso.acao`) e teste. Execução real só quando o canal com a API existir.
 - Segredo não vai para log. O token, se estiver no ambiente, só é acusado como presente.
