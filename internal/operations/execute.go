@@ -57,6 +57,12 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return mongoSchema(ctx, input)
 	case MongoQuery:
 		return mongoQuery(ctx, input)
+	case KafkaPing:
+		return pingConnector(ctx, "kafka", input)
+	case KafkaSchema:
+		return kafkaSchema(ctx, input)
+	case KafkaConsume:
+		return kafkaConsume(ctx, input)
 	case PostgresSchema:
 		return sqlSchema(ctx, "postgres", input, connectors.SchemaPostgres)
 	case MySQLSchema:
@@ -162,6 +168,36 @@ func mongoQuery(ctx context.Context, input map[string]any) Outcome {
 		return failed(err.Error())
 	}
 	result, err := connectors.QueryMongo(ctx, target, request)
+	if err != nil {
+		return failed(connectors.Scrub(err, target))
+	}
+	return Outcome{Status: "completed", Result: result}
+}
+
+// kafkaSchema lê tópicos e grupos com lag (plano 14).
+func kafkaSchema(ctx context.Context, input map[string]any) Outcome {
+	target, err := connectors.ParseTarget(input, "kafka")
+	if err != nil {
+		return failed(err.Error())
+	}
+	result, err := connectors.SchemaKafka(ctx, target)
+	if err != nil {
+		return failed(connectors.Scrub(err, target))
+	}
+	return Outcome{Status: "completed", Result: result}
+}
+
+// kafkaConsume lê mensagens de um tópico sem grupo e sem commit (plano 14).
+func kafkaConsume(ctx context.Context, input map[string]any) Outcome {
+	target, err := connectors.ParseTarget(input, "kafka")
+	if err != nil {
+		return failed(err.Error())
+	}
+	request, err := connectors.ParseKafkaConsume(input)
+	if err != nil {
+		return failed(err.Error())
+	}
+	result, err := connectors.ConsumeKafka(ctx, target, request)
 	if err != nil {
 		return failed(connectors.Scrub(err, target))
 	}

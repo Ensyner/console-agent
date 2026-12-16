@@ -6,6 +6,8 @@ package connectors
 import (
 	"errors"
 	"fmt"
+	"net"
+	"sort"
 	"strings"
 	"time"
 )
@@ -28,6 +30,9 @@ type Target struct {
 	// AuthSource é o banco de autenticação do Mongo (plano 13). Vazio usa o
 	// padrão do driver: o banco da conexão ou admin.
 	AuthSource string
+	// SASLMechanism é o mecanismo SASL do Kafka (plano 14): PLAIN,
+	// SCRAM-SHA-256 ou SCRAM-SHA-512. Vazio é sem SASL.
+	SASLMechanism string
 }
 
 // ErrBadTarget é o pedido sem alvo válido; não abre socket.
@@ -51,6 +56,9 @@ func ParseTarget(input map[string]any, kind string) (Target, error) {
 	if kind == "mongo" {
 		target.AuthSource = stringOf(raw["authSource"])
 	}
+	if kind == "kafka" {
+		target.SASLMechanism = stringOf(raw["saslMechanism"])
+	}
 	if target.Kind != kind || target.Host == "" || target.Port < 1 || target.Port > 65535 {
 		return Target{}, ErrBadTarget
 	}
@@ -72,7 +80,19 @@ func Scrub(err error, t Target) string {
 		return ""
 	}
 	message := err.Error()
-	for _, value := range []string{t.Secret, t.Address(), t.Username, t.Host} {
+	values := []string{t.Secret, t.Address(), t.Username, t.Host}
+	if t.Kind == "kafka" {
+		// Bootstrap é lista: cada host e host:porta sai do texto.
+		if seeds, err := t.KafkaSeeds(); err == nil {
+			for _, seed := range seeds {
+				host, _, _ := net.SplitHostPort(seed)
+				values = append(values, seed, host)
+			}
+		}
+	}
+	// O mais longo primeiro: "host:porta" antes de "host".
+	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
+	for _, value := range values {
 		if len(value) >= 3 {
 			message = strings.ReplaceAll(message, value, "***")
 		}

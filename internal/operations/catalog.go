@@ -16,6 +16,9 @@ const (
 	MongoPing            = "connector.mongo.ping"
 	MongoSchema          = "connector.mongo.schema"
 	MongoQuery           = "connector.mongo.query"
+	KafkaPing            = "connector.kafka.ping"
+	KafkaSchema          = "connector.kafka.schema"
+	KafkaConsume         = "connector.kafka.consume"
 	RedisPing            = "connector.redis.ping"
 	RedisScan            = "connector.redis.scan"
 	RedisGet             = "connector.redis.get"
@@ -41,6 +44,9 @@ var catalog = map[string]struct{}{
 	MongoPing:            {},
 	MongoSchema:          {},
 	MongoQuery:           {},
+	KafkaPing:            {},
+	KafkaSchema:          {},
+	KafkaConsume:         {},
 	RedisPing:            {},
 	RedisScan:            {},
 	RedisGet:             {},

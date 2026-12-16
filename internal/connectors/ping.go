@@ -109,6 +109,8 @@ func Ping(ctx context.Context, t Target) (PingResult, error) {
 		return PingMySQL(ctx, t)
 	case "mongo":
 		return PingMongo(ctx, t)
+	case "kafka":
+		return PingKafka(ctx, t)
 	default:
 		return PingResult{}, fmt.Errorf("tipo de conexão sem adaptador")
 	}
