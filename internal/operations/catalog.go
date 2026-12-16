@@ -13,6 +13,9 @@ const (
 	MySQLSchema          = "connector.mysql.schema"
 	MySQLQuery           = "connector.mysql.query"
 	MySQLExecute         = "connector.mysql.execute"
+	MongoPing            = "connector.mongo.ping"
+	MongoSchema          = "connector.mongo.schema"
+	MongoQuery           = "connector.mongo.query"
 	RedisPing            = "connector.redis.ping"
 	RedisScan            = "connector.redis.scan"
 	RedisGet             = "connector.redis.get"
@@ -35,6 +38,9 @@ var catalog = map[string]struct{}{
 	MySQLSchema:          {},
 	MySQLQuery:           {},
 	MySQLExecute:         {},
+	MongoPing:            {},
+	MongoSchema:          {},
+	MongoQuery:           {},
 	RedisPing:            {},
 	RedisScan:            {},
 	RedisGet:             {},

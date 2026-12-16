@@ -11,6 +11,11 @@ func TestCatalogIsClosed(t *testing.T) {
 			t.Fatalf("operação MySQL do catálogo não reconhecida: %q", name)
 		}
 	}
+	for _, name := range []string{MongoPing, MongoSchema, MongoQuery} {
+		if !Known(name) {
+			t.Fatalf("operação Mongo do catálogo não reconhecida: %q", name)
+		}
+	}
 	for _, name := range []string{RedisScan, RedisGet, RedisInfo, RedisSet, RedisExpire, RedisDel} {
 		if !Known(name) {
 			t.Fatalf("operação Redis do catálogo não reconhecida: %q", name)
@@ -23,7 +28,10 @@ func TestCatalogIsClosed(t *testing.T) {
 		"connector.redis.eval", "connector.redis.config", "connector.redis.script",
 		"connector.redis.command", "connector.redis.exec",
 		// Escrita SQL só pela edição de células: nada de SQL livre de escrita.
-		"connector.mysql.exec", "connector.mysql.write", "connector.postgres.exec",
+		"connector.mysql.exec", "connector.mysql.write",
+		// Plano 13: o Mongo só lê, sem comando livre.
+		"connector.mongo.runCommand", "connector.mongo.eval", "connector.mongo.insert_one",
+		"connector.mongo.update_one", "connector.mongo.delete", "connector.mongo.command", "connector.postgres.exec",
 		"connector.postgres.write", "connector.postgres.sql",
 	} {
 		if Known(name) {

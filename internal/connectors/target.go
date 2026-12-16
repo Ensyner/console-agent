@@ -25,6 +25,9 @@ type Target struct {
 	Username string
 	TLS      bool
 	Secret   string
+	// AuthSource é o banco de autenticação do Mongo (plano 13). Vazio usa o
+	// padrão do driver: o banco da conexão ou admin.
+	AuthSource string
 }
 
 // ErrBadTarget é o pedido sem alvo válido; não abre socket.
@@ -44,6 +47,9 @@ func ParseTarget(input map[string]any, kind string) (Target, error) {
 		Username: stringOf(raw["username"]),
 		TLS:      raw["tls"] == true,
 		Secret:   stringOf(input["secret"]),
+	}
+	if kind == "mongo" {
+		target.AuthSource = stringOf(raw["authSource"])
 	}
 	if target.Kind != kind || target.Host == "" || target.Port < 1 || target.Port > 65535 {
 		return Target{}, ErrBadTarget

@@ -51,6 +51,12 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return pingConnector(ctx, "redis", input)
 	case MySQLPing:
 		return pingConnector(ctx, "mysql", input)
+	case MongoPing:
+		return pingConnector(ctx, "mongo", input)
+	case MongoSchema:
+		return mongoSchema(ctx, input)
+	case MongoQuery:
+		return mongoQuery(ctx, input)
 	case PostgresSchema:
 		return sqlSchema(ctx, "postgres", input, connectors.SchemaPostgres)
 	case MySQLSchema:
@@ -126,6 +132,36 @@ func sqlQuery(ctx context.Context, kind string, input map[string]any,
 		return failed(err.Error())
 	}
 	result, err := run(ctx, target, request)
+	if err != nil {
+		return failed(connectors.Scrub(err, target))
+	}
+	return Outcome{Status: "completed", Result: result}
+}
+
+// mongoSchema lê bancos, coleções, índices e a amostra de campos (plano 13).
+func mongoSchema(ctx context.Context, input map[string]any) Outcome {
+	target, err := connectors.ParseTarget(input, "mongo")
+	if err != nil {
+		return failed(err.Error())
+	}
+	result, err := connectors.SchemaMongo(ctx, target)
+	if err != nil {
+		return failed(connectors.Scrub(err, target))
+	}
+	return Outcome{Status: "completed", Result: result}
+}
+
+// mongoQuery roda find ou aggregate de leitura (plano 13).
+func mongoQuery(ctx context.Context, input map[string]any) Outcome {
+	target, err := connectors.ParseTarget(input, "mongo")
+	if err != nil {
+		return failed(err.Error())
+	}
+	request, err := connectors.ParseMongoQuery(input, target)
+	if err != nil {
+		return failed(err.Error())
+	}
+	result, err := connectors.QueryMongo(ctx, target, request)
 	if err != nil {
 		return failed(connectors.Scrub(err, target))
 	}
