@@ -5,6 +5,9 @@ const (
 	DockerServiceList    = "docker.service.list"
 	DockerContainerList  = "docker.container.list"
 	DockerServiceRestart = "docker.service.restart"
+	DockerSecretApply    = "docker.secret.apply"
+	DockerSecretDetach   = "docker.secret.detach"
+	DockerSecretVerify   = "docker.secret.verify"
 	PostgresPing         = "connector.postgres.ping"
 	PostgresSchema       = "connector.postgres.schema"
 	PostgresQuery        = "connector.postgres.query"
@@ -33,6 +36,9 @@ var catalog = map[string]struct{}{
 	DockerServiceList:    {},
 	DockerContainerList:  {},
 	DockerServiceRestart: {},
+	DockerSecretApply:    {},
+	DockerSecretDetach:   {},
+	DockerSecretVerify:   {},
 	PostgresPing:         {},
 	PostgresSchema:       {},
 	PostgresQuery:        {},

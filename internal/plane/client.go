@@ -152,3 +152,16 @@ func (c *Client) do(ctx context.Context, client *http.Client, method, path, cred
 	}
 	return json.Unmarshal(payload, out)
 }
+
+// SecretDrift avisa a API que um deploy de fora mexeu nos vínculos de um
+// service (plano 17): o que o agente reanexou sozinho e o que precisa de
+// nova entrega (variáveis, que o agente não guarda).
+type SecretDrift struct {
+	Service    string   `json:"service"`
+	Reattached []string `json:"reattached"`
+	Missing    []string `json:"missing"`
+}
+
+func (c *Client) ReportSecretDrift(ctx context.Context, credential string, drift SecretDrift) error {
+	return c.call(ctx, http.MethodPost, "/agent-secret-drift", credential, drift, nil)
+}

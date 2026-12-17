@@ -7,6 +7,7 @@ import (
 
 	"console/agent/internal/connectors"
 	"console/agent/internal/host"
+	"console/agent/internal/swarm"
 )
 
 type Docker interface {
@@ -77,6 +78,8 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return sqlEdit(ctx, "mysql", input, connectors.EditMySQL)
 	case RedisScan, RedisGet, RedisInfo, RedisSet, RedisExpire, RedisDel:
 		return redisOperation(ctx, name, input)
+	case DockerSecretApply, DockerSecretDetach, DockerSecretVerify:
+		return swarmOperation(ctx, name, input, engine)
 	case DockerServiceRestart:
 		serviceName, _ := input["service"].(string)
 		if engine == nil {
@@ -252,4 +255,20 @@ func fromDocker(engine Docker, read func() (any, error)) Outcome {
 
 func failed(message string) Outcome {
 	return Outcome{Status: "failed", Error: message}
+}
+
+// swarmOperation entrega, tira ou confere segredos de aplicação (plano 17).
+func swarmOperation(ctx context.Context, name string, input map[string]any, engine Docker) Outcome {
+	swarmEngine, ok := engine.(swarm.Engine)
+	if !ok || engine == nil {
+		return failed("socket do Docker não encontrado")
+	}
+	switch name {
+	case DockerSecretApply:
+		return applySecrets(ctx, swarmEngine, input)
+	case DockerSecretDetach:
+		return detachSecrets(ctx, swarmEngine, input)
+	default:
+		return verifySecrets(ctx, swarmEngine, input)
+	}
 }

@@ -36,13 +36,20 @@ type Runner struct {
 // sharedState serializa o uso do ledger e guarda em memória o resultado das
 // operações de conector, que não vai para o disco.
 type sharedState struct {
-	mu       sync.Mutex
-	volatile map[string]any
-	cancels  *cancelRegistry
+	mu         sync.Mutex
+	volatile   map[string]any
+	cancels    *cancelRegistry
+	deliveries *deliveryStore
 }
 
 func newSharedState() *sharedState {
 	return &sharedState{volatile: map[string]any{}, cancels: newCancelRegistry()}
+}
+
+func newSharedStateIn(dataDir string) *sharedState {
+	state := newSharedState()
+	state.deliveries = newDeliveryStore(dataDir)
+	return state
 }
 
 // ResultLostMessage é o desfecho de um resultado de conector que se perdeu
@@ -58,7 +65,7 @@ func New(cfg config.Config, logger *log.Logger) Runner {
 		engine:  docker.NewSocket(""),
 		started: time.Now(),
 		now:     time.Now,
-		state:   newSharedState(),
+		state:   newSharedStateIn(cfg.DataDir),
 	}
 }
 
@@ -79,6 +86,7 @@ func (r Runner) Run(ctx context.Context) error {
 	}
 	go r.waitLoop(ctx)
 	r.startOTLP(ctx)
+	r.watchSecrets(ctx)
 	ticker := time.NewTicker(r.config.HeartbeatInterval)
 	defer ticker.Stop()
 	for {
@@ -205,7 +213,12 @@ func (r Runner) execute(operation plane.PendingOperation, snapshot host.Snapshot
 		return operations.Expired()
 	}
 	ctx, finish := r.state.cancels.run(operation.ID)
+	if service := secretServiceOf(operation.Name, operation.Input); service != "" && r.state.deliveries != nil {
+		release := r.state.deliveries.hold(service)
+		defer release()
+	}
 	outcome := operations.Execute(ctx, operation.Name, operation.Input, snapshot, r.engine)
+	r.rememberDeliveries(operation.Name, outcome)
 	if finish() && outcome.Status != "completed" {
 		r.logger.Printf("operação %s cancelada", operation.ID)
 		outcome = operations.Outcome{Status: "failed", Error: CancelledMessage}

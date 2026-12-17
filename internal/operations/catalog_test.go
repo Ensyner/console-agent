@@ -3,6 +3,14 @@ package operations
 import "testing"
 
 func TestCatalogIsClosed(t *testing.T) {
+	for _, name := range []string{DockerSecretApply, DockerSecretDetach, DockerSecretVerify} {
+		if !Known(name) {
+			t.Fatalf("operação de segredo não reconhecida: %q", name)
+		}
+	}
+	if Known("docker.secret.read") || Known("docker.secret.reveal") {
+		t.Fatal("segredo não tem leitura de valor")
+	}
 	if !Known(HostMetricsRead) || !Known(DockerServiceList) || !Known(DockerContainerList) || !Known(DockerServiceRestart) || !Known(PostgresSchema) || !Known(PostgresQuery) {
 		t.Fatal("operação do catálogo não foi reconhecida")
 	}

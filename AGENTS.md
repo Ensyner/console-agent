@@ -13,6 +13,7 @@ Go (módulo `console/agent`). Sem CGO, sem framework. Roda no host da VPS, fora 
 - `internal/otlp`: receptor OTLP/HTTP de traces das apps da conta (plano 15). Escuta só no IP privado da VPS e repassa à ingestão com a credencial do agente.
 - `internal/enrollment`: caminho da identidade. O token de instalação não é credencial permanente e não é gravado aqui.
 - `internal/host`: leitura local de CPU, memória (`/proc/meminfo`, só Linux) e disco.
+- `internal/swarm`: segredos de aplicação no Swarm (plano 17, ADR-008): tipos, porta para o Docker e edições puras do spec. Nada aqui guarda valor; o arquivo `secret-deliveries.json` em `AGENT_DATA_DIR` só tem modo, alvo, impressão e id do Docker secret, para reanexar depois de um deploy de fora.
 - `internal/operations`: catálogo fechado de operações. Comando de shell arbitrário não entra.
 - `internal/core`: ciclo até o processo receber sinal: enrollment, heartbeat, operações. `core.Version` vem do build.
 - `deploy`: unit do systemd e env de exemplo, embutidos.
