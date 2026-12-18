@@ -46,7 +46,38 @@ func (e *Engine) ListServices(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return summarizeServices(services, tasks), nil
+	summaries := summarizeServices(services, tasks)
+	e.addDeclaredEnv(ctx, summaries)
+	return summaries, nil
+}
+
+// addDeclaredEnv lê o label console.env da imagem de cada service (uma
+// leitura por imagem). Imagem que não está neste nó fica sem a lista.
+func (e *Engine) addDeclaredEnv(ctx context.Context, services []Service) {
+	cache := map[string][]string{}
+	for i := range services {
+		ref := services[i].imageRef
+		if ref == "" {
+			continue
+		}
+		if _, ok := cache[ref]; !ok {
+			cache[ref] = e.imageEnv(ctx, ref)
+		}
+		services[i].DeclaredEnv = cache[ref]
+	}
+}
+
+func (e *Engine) imageEnv(ctx context.Context, ref string) []string {
+	for _, candidate := range []string{ref, stripDigest(ref)} {
+		image, err := e.get(ctx, "/v1.41/images/"+url.PathEscape(candidate)+"/json")
+		if err != nil {
+			continue
+		}
+		info, _ := image.(map[string]any)
+		config, _ := info["Config"].(map[string]any)
+		return declaredEnv(config["Labels"])
+	}
+	return nil
 }
 
 // ListContainers devolve o resumo de todos os containers, parados inclusive.

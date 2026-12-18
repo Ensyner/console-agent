@@ -21,6 +21,45 @@ type Service struct {
 	// VaultApp é o label console.vault do service: a app declara que recebe
 	// do cofre e com qual nome. O Console liga sozinho o que ela pedir.
 	VaultApp string `json:"vaultApp,omitempty"`
+	// DeclaredEnv são os nomes que a própria imagem declara no label console.env
+	// ("NOME" obrigatória, "NOME?" opcional): o que a app pede, sem depender do .env.
+	DeclaredEnv []string `json:"declaredEnv,omitempty"`
+	// imageRef é a imagem com digest, só para ler os labels dela aqui no agente.
+	imageRef string
+}
+
+// EnvLabel é o label da imagem com as envs que a app lê.
+const EnvLabel = "console.env"
+
+// declaredEnv lê "A,B?,C" do label: só nomes válidos, sem repetir, até 200.
+func declaredEnv(labels any) []string {
+	items, _ := labels.(map[string]any)
+	value, _ := items[EnvLabel].(string)
+	out := []string{}
+	seen := map[string]bool{}
+	for _, part := range strings.Split(value, ",") {
+		entry := strings.TrimSpace(part)
+		name := strings.TrimSuffix(entry, "?")
+		if !validEnvName(name) || seen[name] || len(out) == maxEnvKeys {
+			continue
+		}
+		seen[name] = true
+		out = append(out, entry)
+	}
+	return out
+}
+
+func validEnvName(name string) bool {
+	if name == "" || len(name) > 128 {
+		return false
+	}
+	for i, r := range name {
+		letter := r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r == '_'
+		if !letter && !(i > 0 && r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // VaultLabel é o label que a app põe no stack para receber do cofre.
@@ -80,6 +119,7 @@ func summarizeServices(raw any, tasks any) []Service {
 			ID:              id,
 			Name:            name,
 			Image:           stripDigest(image),
+			imageRef:        image,
 			Mode:            "replicated",
 			RunningReplicas: running[id],
 		}

@@ -98,3 +98,14 @@ func TestVaultAppComesOnlyFromTheLabel(t *testing.T) {
 		t.Fatalf("vazou label: %s", raw)
 	}
 }
+
+func TestDeclaredEnvKeepsValidNamesAndOptionalMark(t *testing.T) {
+	got := declaredEnv(map[string]any{"console.env": " DB_PASS, DB_HOST?,bad name,DB_PASS,1X, JWT_SECRET "})
+	want := []string{"DB_PASS", "DB_HOST?", "JWT_SECRET"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("declaredEnv: %v", got)
+	}
+	if len(declaredEnv(nil)) != 0 {
+		t.Fatal("sem label deveria vir vazio")
+	}
+}
