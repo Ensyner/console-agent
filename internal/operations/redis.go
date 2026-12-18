@@ -60,6 +60,12 @@ func runRedis(ctx context.Context, name string, target connectors.Target, input 
 			return nil, err
 		}
 		return connectors.DelRedis(ctx, target, key)
+	case RedisApply:
+		request, err := connectors.ParseApply(input)
+		if err != nil {
+			return nil, err
+		}
+		return connectors.ApplyRedis(ctx, target, request)
 	default:
 		return nil, errors.New("operação fora do catálogo")
 	}
