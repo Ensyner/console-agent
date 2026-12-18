@@ -84,6 +84,9 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return dockerAction(ctx, name, input, engine)
 	case DockerSecretApply, DockerSecretDetach, DockerSecretVerify:
 		return swarmOperation(ctx, name, input, engine)
+	case TerminalSessionOpen:
+		// Precisa do endereço e da credencial: quem executa é o ciclo (core).
+		return failed("terminal indisponível neste agente")
 	case DockerServiceRestart:
 		serviceName, _ := input["service"].(string)
 		if engine == nil {

@@ -15,6 +15,7 @@ import (
 	"console/agent/internal/operations"
 	"console/agent/internal/otlp"
 	"console/agent/internal/plane"
+	"console/agent/internal/terminal"
 )
 
 // Version vem do build (-ldflags "-X console/agent/internal/core.Version=v0.2.0").
@@ -220,7 +221,12 @@ func (r Runner) execute(operation plane.PendingOperation, snapshot host.Snapshot
 		release := r.state.deliveries.hold(service)
 		defer release()
 	}
-	outcome := operations.Execute(ctx, operation.Name, operation.Input, snapshot, r.engine)
+	var outcome operations.Outcome
+	if operation.Name == operations.TerminalSessionOpen {
+		outcome = r.openTerminal(operation.Input)
+	} else {
+		outcome = operations.Execute(ctx, operation.Name, operation.Input, snapshot, r.engine)
+	}
 	r.rememberDeliveries(operation.Name, outcome)
 	if finish() && outcome.Status != "completed" {
 		r.logger.Printf("operação %s cancelada", operation.ID)
@@ -415,3 +421,6 @@ func (r Runner) credential() string {
 	}
 	return loaded.Credential
 }
+
+// O motor do Docker também abre o shell do terminal.
+var _ terminal.Docker = (*docker.Engine)(nil)
