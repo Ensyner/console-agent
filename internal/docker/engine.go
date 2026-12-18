@@ -69,7 +69,7 @@ func (e *Engine) addDeclaredEnv(ctx context.Context, services []Service) {
 
 func (e *Engine) imageEnv(ctx context.Context, ref string) []string {
 	for _, candidate := range []string{ref, stripDigest(ref)} {
-		image, err := e.get(ctx, "/v1.41/images/"+url.PathEscape(candidate)+"/json")
+		image, err := e.get(ctx, "/v1.41/images/"+candidate+"/json")
 		if err != nil {
 			continue
 		}
