@@ -82,7 +82,7 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		DockerServiceRollback, DockerContainerLogs, DockerContainerStart, DockerContainerStop,
 		DockerContainerRestart:
 		return dockerAction(ctx, name, input, engine)
-	case DockerSecretApply, DockerSecretDetach, DockerSecretVerify:
+	case DockerSecretApply, DockerSecretDetach, DockerSecretVerify, DockerSecretCapture:
 		return swarmOperation(ctx, name, input, engine)
 	case TerminalSessionOpen:
 		// Precisa do endereço e da credencial: quem executa é o ciclo (core).
@@ -107,7 +107,9 @@ const ConnectorPrefix = "connector."
 // IsConnector diz se o resultado deve ficar fora do disco (ledger). Log de
 // service ou container também: pode ter dado da aplicação.
 func IsConnector(name string) bool {
-	return strings.HasPrefix(name, ConnectorPrefix) || name == DockerServiceLogs || name == DockerContainerLogs
+	// A captura leva valores de variáveis: nunca vai para o disco do agente.
+	return strings.HasPrefix(name, ConnectorPrefix) || name == DockerServiceLogs || name == DockerContainerLogs ||
+		name == DockerSecretCapture
 }
 
 // pingConnector conecta no alvo da operação. O erro sai sem alvo nem segredo.
@@ -276,6 +278,8 @@ func swarmOperation(ctx context.Context, name string, input map[string]any, engi
 		return applySecrets(ctx, swarmEngine, input)
 	case DockerSecretDetach:
 		return detachSecrets(ctx, swarmEngine, input)
+	case DockerSecretCapture:
+		return captureEnv(ctx, swarmEngine, input)
 	default:
 		return verifySecrets(ctx, swarmEngine, input)
 	}

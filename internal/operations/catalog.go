@@ -17,6 +17,7 @@ const (
 	DockerSecretApply      = "docker.secret.apply"
 	DockerSecretDetach     = "docker.secret.detach"
 	DockerSecretVerify     = "docker.secret.verify"
+	DockerSecretCapture    = "docker.secret.capture"
 	TerminalSessionOpen    = "terminal.session.open"
 	PostgresPing           = "connector.postgres.ping"
 	PostgresSchema         = "connector.postgres.schema"
@@ -60,6 +61,7 @@ var catalog = map[string]struct{}{
 	DockerSecretApply:      {},
 	DockerSecretDetach:     {},
 	DockerSecretVerify:     {},
+	DockerSecretCapture:    {},
 	TerminalSessionOpen:    {},
 	PostgresPing:           {},
 	PostgresSchema:         {},

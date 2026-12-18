@@ -179,3 +179,6 @@ func BaseEnv(fileEnv string) string {
 	}
 	return ""
 }
+
+// SpecEnv devolve as variáveis do spec do service (KEY=valor), na ordem.
+func SpecEnv(spec map[string]any) []string { return envList(spec) }
