@@ -15,6 +15,9 @@ type Service struct {
 	DesiredReplicas *int   `json:"desiredReplicas"`
 	RunningReplicas int    `json:"runningReplicas"`
 	UpdatedAt       string `json:"updatedAt,omitempty"`
+	// EnvKeys são só os nomes das variáveis do service, nunca os valores:
+	// o Console cruza com os segredos do cofre para achar quem usa cada um.
+	EnvKeys []string `json:"envKeys,omitempty"`
 }
 
 // Container é o recorte de um container local.
@@ -49,6 +52,7 @@ func summarizeServices(raw any, tasks any) []Service {
 		container, _ := task["ContainerSpec"].(map[string]any)
 		image, _ := container["Image"].(string)
 		summary := Service{
+			EnvKeys:         envKeys(container["Env"]),
 			ID:              id,
 			Name:            name,
 			Image:           stripDigest(image),
@@ -72,6 +76,26 @@ func summarizeServices(raw any, tasks any) []Service {
 		out = append(out, summary)
 	}
 	return out
+}
+
+// maxEnvKeys limita os nomes de variáveis enviados por service.
+const maxEnvKeys = 200
+
+// envKeys tira de "NOME=valor" só o NOME. O valor nunca sai do agente.
+func envKeys(raw any) []string {
+	items, _ := raw.([]any)
+	keys := make([]string, 0, len(items))
+	seen := map[string]bool{}
+	for _, item := range items {
+		entry, _ := item.(string)
+		name, _, _ := strings.Cut(entry, "=")
+		if name == "" || seen[name] || len(keys) == maxEnvKeys {
+			continue
+		}
+		seen[name] = true
+		keys = append(keys, name)
+	}
+	return keys
 }
 
 func runningByService(tasks any) map[string]int {

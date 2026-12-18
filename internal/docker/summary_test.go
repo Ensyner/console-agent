@@ -39,6 +39,9 @@ func TestSummarizeServicesDropsSecretsAndCountsReplicas(t *testing.T) {
 	if web.Name != "web" || web.Image != "nginx:1.27" || web.Mode != "replicated" || *web.DesiredReplicas != 3 || web.RunningReplicas != 2 {
 		t.Fatalf("web: %+v", web)
 	}
+	if len(web.EnvKeys) != 1 || web.EnvKeys[0] != "DB_PASSWORD" {
+		t.Fatalf("envKeys: %+v", web.EnvKeys)
+	}
 	if web.UpdatedAt != "2026-12-11T12:00:00Z" {
 		t.Fatalf("updatedAt: %s", web.UpdatedAt)
 	}
@@ -70,5 +73,12 @@ func TestSummariesAcceptUnexpectedShapes(t *testing.T) {
 	}
 	if got := summarizeContainers(nil); len(got) != 0 {
 		t.Fatal("nil deveria virar lista vazia")
+	}
+}
+
+func TestEnvKeysKeepsOnlyNamesWithoutRepeats(t *testing.T) {
+	got := envKeys([]any{"A=1", "B=x=y", "A=2", "=semnome", "C", 3})
+	if strings.Join(got, ",") != "A,B,C" {
+		t.Fatalf("envKeys: %v", got)
 	}
 }
