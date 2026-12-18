@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,11 +25,24 @@ type ExecStream struct {
 	ID     string
 	conn   net.Conn
 	reader *bufio.Reader
+	// cleanup roda uma vez ao fechar (ex.: derrubar o container do shell do host).
+	cleanup func()
+	once    sync.Once
 }
 
 func (s *ExecStream) Read(p []byte) (int, error)  { return s.reader.Read(p) }
 func (s *ExecStream) Write(p []byte) (int, error) { return s.conn.Write(p) }
-func (s *ExecStream) Close() error                { return s.conn.Close() }
+
+// Close fecha o fluxo e roda a limpeza uma única vez.
+func (s *ExecStream) Close() error {
+	err := s.conn.Close()
+	s.once.Do(func() {
+		if s.cleanup != nil {
+			s.cleanup()
+		}
+	})
+	return err
+}
 
 // ResolveContainer acha o container local de um service (a primeira réplica
 // rodando neste nó) ou confere que o container pedido existe e está rodando.
@@ -67,13 +81,17 @@ func (e *Engine) runningHere(ctx context.Context, id string) bool {
 
 // OpenShell cria o exec e devolve o fluxo já iniciado.
 func (e *Engine) OpenShell(ctx context.Context, container string) (*ExecStream, error) {
+	return e.openExec(ctx, container, shellCommand, nil)
+}
+
+func (e *Engine) openExec(ctx context.Context, container string, command, env []string) (*ExecStream, error) {
 	body, _ := json.Marshal(map[string]any{
 		"AttachStdin":  true,
 		"AttachStdout": true,
 		"AttachStderr": true,
 		"Tty":          true,
-		"Cmd":          shellCommand,
-		"Env":          []string{"TERM=xterm-256color", "COLORTERM=truecolor"},
+		"Cmd":          command,
+		"Env":          append([]string{"TERM=xterm-256color", "COLORTERM=truecolor"}, env...),
 	})
 	status, raw, err := e.call(ctx, http.MethodPost, "/v1.41/containers/"+url.PathEscape(container)+"/exec", body)
 	if err != nil {

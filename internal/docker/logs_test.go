@@ -70,3 +70,17 @@ func TestDetailHidesSensitiveLabelsAndEnvValues(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitImageRef(t *testing.T) {
+	for ref, want := range map[string][2]string{
+		"debian:bookworm-slim":     {"debian", "bookworm-slim"},
+		"alpine":                   {"alpine", "latest"},
+		"registry:5000/app":        {"registry:5000/app", "latest"},
+		"registry:5000/app:v1.2.3": {"registry:5000/app", "v1.2.3"},
+	} {
+		image, tag := splitImageRef(ref)
+		if image != want[0] || tag != want[1] {
+			t.Errorf("%s: veio %s %s", ref, image, tag)
+		}
+	}
+}

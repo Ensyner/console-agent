@@ -16,6 +16,9 @@ func (r Runner) openTerminal(input map[string]any) operations.Outcome {
 	if err != nil {
 		return operations.Outcome{Status: "failed", Error: err.Error()}
 	}
+	if request.Host && r.config.HostShellDisabled {
+		return operations.Outcome{Status: "failed", Error: "terminal da máquina desligado neste agente (HOST_SHELL=off)"}
+	}
 	loaded, err := enrollment.Load(r.config.DataDir)
 	if err != nil {
 		return operations.Outcome{Status: "failed", Error: "agente sem identidade"}

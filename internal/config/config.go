@@ -21,6 +21,8 @@ type Config struct {
 	OTLPIngestURL string
 	// OTLPListen: vazio ou "auto" usa o IP privado da VPS na porta 4318.
 	OTLPListen string
+	// HostShellDisabled recusa o terminal da máquina (HOST_SHELL=off).
+	HostShellDisabled bool
 }
 
 func Load() (Config, error) {
@@ -62,5 +64,6 @@ func Load() (Config, error) {
 		EnrollmentToken:   os.Getenv("ENROLLMENT_TOKEN"),
 		DataDir:           dataDir,
 		HeartbeatInterval: interval,
+		HostShellDisabled: os.Getenv("HOST_SHELL") == "off",
 	}, nil
 }

@@ -9,6 +9,10 @@ func TestParseRequest(t *testing.T) {
 	if err != nil || ok.Service != "prod_api" {
 		t.Fatalf("esperava válido, veio %v %v", ok, err)
 	}
+	host, err := ParseRequest(map[string]any{"sessionId": validSession, "token": "t", "host": true, "container": "x"})
+	if err != nil || !host.Host || host.Container != "" {
+		t.Fatalf("esperava host, veio %v %v", host, err)
+	}
 	cases := []map[string]any{
 		{"sessionId": "x", "token": "t", "container": "abc"},
 		{"sessionId": validSession, "container": "abc"},

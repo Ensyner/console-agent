@@ -26,6 +26,7 @@ const MaxSession = time.Hour
 type Docker interface {
 	ResolveContainer(ctx context.Context, container, service string) (string, error)
 	OpenShell(ctx context.Context, container string) (*docker.ExecStream, error)
+	OpenHostShell(ctx context.Context) (*docker.ExecStream, error)
 	ResizeShell(ctx context.Context, id string, cols, rows int) error
 }
 
@@ -35,6 +36,8 @@ type Request struct {
 	Token     string
 	Container string
 	Service   string
+	// Host pede o shell da máquina em vez de um container.
+	Host bool
 }
 
 var (
@@ -49,8 +52,13 @@ func ParseRequest(input map[string]any) (Request, error) {
 	request.Token, _ = input["token"].(string)
 	request.Container, _ = input["container"].(string)
 	request.Service, _ = input["service"].(string)
+	request.Host, _ = input["host"].(bool)
 	if !sessionPattern.MatchString(request.SessionID) || request.Token == "" {
 		return request, errors.New("sessão de terminal inválida")
+	}
+	if request.Host {
+		request.Container, request.Service = "", ""
+		return request, nil
 	}
 	target := request.Container
 	if target == "" {
@@ -85,11 +93,20 @@ func SocketURL(controlPlane, sessionID string) (string, error) {
 // Devolve quando os dois lados estão de pé, para que a falha volte na
 // operação.
 func Open(engine Docker, controlPlane, credential string, request Request) (map[string]any, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// O shell do host pode precisar baixar a imagem auxiliar na primeira vez.
+	limit := 20 * time.Second
+	if request.Host {
+		limit = 2 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	container, err := engine.ResolveContainer(ctx, request.Container, request.Service)
-	if err != nil {
-		return nil, err
+	container := "host"
+	if !request.Host {
+		resolved, err := engine.ResolveContainer(ctx, request.Container, request.Service)
+		if err != nil {
+			return nil, err
+		}
+		container = resolved
 	}
 	location, err := SocketURL(controlPlane, request.SessionID)
 	if err != nil {
@@ -105,7 +122,12 @@ func Open(engine Docker, controlPlane, credential string, request Request) (map[
 	if err != nil {
 		return nil, fmt.Errorf("não conectou ao Console para o terminal")
 	}
-	shell, err := engine.OpenShell(ctx, container)
+	var shell *docker.ExecStream
+	if request.Host {
+		shell, err = engine.OpenHostShell(ctx)
+	} else {
+		shell, err = engine.OpenShell(ctx, container)
+	}
 	if err != nil {
 		_ = socket.Close()
 		return nil, err
