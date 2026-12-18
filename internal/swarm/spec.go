@@ -79,7 +79,9 @@ func PutFile(spec map[string]any, target, secretID, secretName, uid, gid string,
 		gid = "0"
 	}
 	if mode == 0 {
-		mode = 0o400
+		// Leitura para todos, como o padrão do próprio Docker: a app costuma rodar
+		// com usuário sem root (USER node) e o arquivo fica num tmpfs só do container.
+		mode = 0o444
 	}
 	kept = append(kept, map[string]any{
 		"SecretID":   secretID,

@@ -46,3 +46,13 @@ func TestDockerSecretName(t *testing.T) {
 		t.Fatal("BaseEnv")
 	}
 }
+
+func TestPutFileDefaultsReadableByNonRootUser(t *testing.T) {
+	spec := map[string]any{}
+	PutFile(spec, "db", "id", "cs_a_1", "", "", 0)
+	secrets := containerSpec(spec)["Secrets"].([]any)
+	file := secrets[0].(map[string]any)["File"].(map[string]any)
+	if file["Mode"] != uint32(0o444) || file["UID"] != "0" {
+		t.Fatalf("file: %v", file)
+	}
+}
