@@ -82,3 +82,19 @@ func TestEnvKeysKeepsOnlyNamesWithoutRepeats(t *testing.T) {
 		t.Fatalf("envKeys: %v", got)
 	}
 }
+
+func TestVaultAppComesOnlyFromTheLabel(t *testing.T) {
+	services := decode(t, `[
+	  {"ID":"s1","Spec":{"Name":"prod_api","Labels":{"console.vault":"vivaz-api","traefik.enable":"true"},"TaskTemplate":{"ContainerSpec":{"Image":"api:1"}}}},
+	  {"ID":"s2","Spec":{"Name":"prod_web","Labels":{"console.vault":"Bad Name!"},"TaskTemplate":{"ContainerSpec":{"Image":"web:1"}}}},
+	  {"ID":"s3","Spec":{"Name":"other","TaskTemplate":{"ContainerSpec":{"Image":"x:1"}}}}
+	]`)
+	got := summarizeServices(services, nil)
+	if got[0].VaultApp != "vivaz-api" || got[1].VaultApp != "" || got[2].VaultApp != "" {
+		t.Fatalf("vaultApp: %+v", got)
+	}
+	raw, _ := json.Marshal(got)
+	if strings.Contains(string(raw), "traefik") {
+		t.Fatalf("vazou label: %s", raw)
+	}
+}

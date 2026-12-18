@@ -6,7 +6,7 @@ import (
 )
 
 // Service é o recorte de um service do Swarm que sai da VPS.
-// Nunca leva env, secrets, configs, mounts nem labels.
+// Nunca leva env, secrets, configs, mounts nem labels (fora o console.vault).
 type Service struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
@@ -18,6 +18,29 @@ type Service struct {
 	// EnvKeys são só os nomes das variáveis do service, nunca os valores:
 	// o Console cruza com os segredos do cofre para achar quem usa cada um.
 	EnvKeys []string `json:"envKeys,omitempty"`
+	// VaultApp é o label console.vault do service: a app declara que recebe
+	// do cofre e com qual nome. O Console liga sozinho o que ela pedir.
+	VaultApp string `json:"vaultApp,omitempty"`
+}
+
+// VaultLabel é o label que a app põe no stack para receber do cofre.
+const VaultLabel = "console.vault"
+
+// vaultApp devolve o valor do label console.vault, se for um nome curto e simples.
+func vaultApp(labels any) string {
+	items, _ := labels.(map[string]any)
+	value, _ := items[VaultLabel].(string)
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > 63 {
+		return ""
+	}
+	for _, r := range value {
+		ok := r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.'
+		if !ok {
+			return ""
+		}
+	}
+	return value
 }
 
 // Container é o recorte de um container local.
@@ -53,6 +76,7 @@ func summarizeServices(raw any, tasks any) []Service {
 		image, _ := container["Image"].(string)
 		summary := Service{
 			EnvKeys:         envKeys(container["Env"]),
+			VaultApp:        vaultApp(spec["Labels"]),
 			ID:              id,
 			Name:            name,
 			Image:           stripDigest(image),
