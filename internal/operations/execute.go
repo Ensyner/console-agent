@@ -78,6 +78,10 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return sqlEdit(ctx, "mysql", input, connectors.EditMySQL)
 	case RedisScan, RedisGet, RedisInfo, RedisSet, RedisExpire, RedisDel:
 		return redisOperation(ctx, name, input)
+	case DockerServiceInspect, DockerServiceLogs, DockerServiceScale, DockerServiceImage,
+		DockerServiceRollback, DockerContainerLogs, DockerContainerStart, DockerContainerStop,
+		DockerContainerRestart:
+		return dockerAction(ctx, name, input, engine)
 	case DockerSecretApply, DockerSecretDetach, DockerSecretVerify:
 		return swarmOperation(ctx, name, input, engine)
 	case DockerServiceRestart:
@@ -97,9 +101,10 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 // ConnectorPrefix marca as operações cujo resultado não vai para o disco.
 const ConnectorPrefix = "connector."
 
-// IsConnector diz se o resultado deve ficar fora do disco (ledger).
+// IsConnector diz se o resultado deve ficar fora do disco (ledger). Log de
+// service ou container também: pode ter dado da aplicação.
 func IsConnector(name string) bool {
-	return strings.HasPrefix(name, ConnectorPrefix)
+	return strings.HasPrefix(name, ConnectorPrefix) || name == DockerServiceLogs || name == DockerContainerLogs
 }
 
 // pingConnector conecta no alvo da operação. O erro sai sem alvo nem segredo.

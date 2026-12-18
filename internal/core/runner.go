@@ -56,6 +56,9 @@ func newSharedStateIn(dataDir string) *sharedState {
 // num reinício antes de chegar à API.
 const ResultLostMessage = "resultado perdido: o agente reiniciou antes de enviar"
 
+// O motor do Docker atende também o painel do service (logs, escala...).
+var _ operations.DockerActions = (*docker.Engine)(nil)
+
 func New(cfg config.Config, logger *log.Logger) Runner {
 	return Runner{
 		config:  cfg,
