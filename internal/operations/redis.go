@@ -8,8 +8,8 @@ import (
 )
 
 // redisOperation roda uma operação Redis do catálogo (plano 11). Cada nome
-// chama um método tipado do go-redis: não há comando livre, KEYS, FLUSH*,
-// EVAL nem CONFIG por aqui.
+// chama um método tipado do go-redis. O "Novo comando" do console só aceita a
+// lista fechada de redis_command.go: sem KEYS, FLUSH*, EVAL nem CONFIG.
 func redisOperation(ctx context.Context, name string, input map[string]any) Outcome {
 	target, err := connectors.ParseTarget(input, "redis")
 	if err != nil {
@@ -66,6 +66,12 @@ func runRedis(ctx context.Context, name string, target connectors.Target, input 
 			return nil, err
 		}
 		return connectors.ApplyRedis(ctx, target, request)
+	case RedisCommand:
+		request, err := connectors.ParseCommand(input)
+		if err != nil {
+			return nil, err
+		}
+		return connectors.CommandRedis(ctx, target, request)
 	default:
 		return nil, errors.New("operação fora do catálogo")
 	}

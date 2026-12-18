@@ -39,7 +39,8 @@ func TestCatalogIsClosed(t *testing.T) {
 		// Plano 11: comandos perigosos do Redis não têm nome no catálogo.
 		"connector.redis.keys", "connector.redis.flushall", "connector.redis.flushdb",
 		"connector.redis.eval", "connector.redis.config", "connector.redis.script",
-		"connector.redis.command", "connector.redis.exec",
+		// connector.redis.command existe, mas só com a lista fechada de redis_command.go.
+		"connector.redis.exec",
 		// Escrita SQL só pela edição de células: nada de SQL livre de escrita.
 		"connector.mysql.exec", "connector.mysql.write",
 		// Plano 13: o Mongo só lê, sem comando livre.

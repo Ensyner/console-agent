@@ -40,6 +40,7 @@ const (
 	RedisExpire            = "connector.redis.expire"
 	RedisDel               = "connector.redis.del"
 	RedisApply             = "connector.redis.apply"
+	RedisCommand           = "connector.redis.command"
 )
 
 var catalog = map[string]struct{}{
@@ -82,6 +83,7 @@ var catalog = map[string]struct{}{
 	RedisExpire:            {},
 	RedisDel:               {},
 	RedisApply:             {},
+	RedisCommand:           {},
 }
 
 func Known(name string) bool {

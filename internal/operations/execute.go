@@ -76,7 +76,7 @@ func Execute(ctx context.Context, name string, input map[string]any, snapshot ho
 		return sqlEdit(ctx, "postgres", input, connectors.EditPostgres)
 	case MySQLExecute:
 		return sqlEdit(ctx, "mysql", input, connectors.EditMySQL)
-	case RedisScan, RedisGet, RedisInfo, RedisSet, RedisExpire, RedisDel, RedisApply:
+	case RedisScan, RedisGet, RedisInfo, RedisSet, RedisExpire, RedisDel, RedisApply, RedisCommand:
 		return redisOperation(ctx, name, input)
 	case DockerServiceInspect, DockerServiceLogs, DockerServiceScale, DockerServiceImage,
 		DockerServiceRollback, DockerContainerLogs, DockerContainerStart, DockerContainerStop,
